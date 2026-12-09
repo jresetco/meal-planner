@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { auth } from '@/lib/auth'
 import prisma from '@/lib/db'
 import { generateMealPlanWithStreaming, summarizeHistoricalPatterns, type RecipeForPlanning } from '@/lib/ai/meal-planner'
+import { describeProviderError } from '@/lib/ai/error-utils'
 import {
   processGeneratedMealsForPersistence,
   applyLeftoverLinksForPlan,
@@ -347,15 +348,21 @@ export async function POST(request: NextRequest) {
       })
 
     } catch (error) {
+      // Classify the provider error so the client sees the real cause (e.g. an
+      // OpenAI out-of-quota/billing 429) instead of a generic message. The full
+      // error still goes to the structured log; only a safe summary is streamed.
+      const { code, message } = describeProviderError(error)
       logger.error('plan_generation_failed', {
         route: ROUTE,
         householdId,
         durationMs: Date.now() - startedAt,
+        errorCode: code,
         err: error,
       })
       await sendProgress({
         type: 'error',
-        error: 'Failed to generate plan',
+        error: message,
+        code,
       })
     } finally {
       await writer.close()
