@@ -7,7 +7,7 @@ const db = vi.hoisted(() => ({
 }))
 vi.mock('@/lib/db', () => ({ default: db }))
 
-import { PaprikaClient, type PaprikaRecipe } from './client'
+import { PaprikaClient, PaprikaHttpError, type PaprikaRecipe } from './client'
 import { runPaprikaSync, type PaprikaSyncProgress } from './sync'
 
 const PLANNER = 'cat-planner'
@@ -47,7 +47,7 @@ describe('runPaprikaSync', () => {
     db.recipe.findMany.mockImplementation(async (args: { select: Record<string, boolean> }) =>
       args.select.id
         ? [{ id: 'db-a', paprikaId: 'a' }]
-        : [{ paprikaId: 'a', paprikaHash: 'h-a' }]
+        : [{ paprikaId: 'a', paprikaHash: 'h-a', name: 'Recipe a' }]
     )
   })
 
@@ -90,6 +90,48 @@ describe('runPaprikaSync', () => {
     })
 
     expect(fetched).toEqual(['a'])
+  })
+
+  it('a failed download leaves that recipe and its cache hash alone, and the run is partial', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { client } = fakeClient({ a: recipe('a', PLANNER), b: recipe('b', PLANNER), c: recipe('c', OTHER) })
+    const realGetRecipe = vi.mocked(client.getRecipe).getMockImplementation()!
+    vi.mocked(client.getRecipe).mockImplementation(async (uid) => {
+      if (uid === 'a') throw new PaprikaHttpError('Failed to fetch recipe a from Paprika: 404', 404) // not retried
+      return realGetRecipe(uid)
+    })
+
+    const result = await runPaprikaSync({
+      householdId: 'hh',
+      paprika: client,
+      settings: { paprikaCategories: ['*Add to Meal Planner App'], paprikaMinRating: null },
+    })
+
+    expect(result.outcome).toBe('partial')
+    expect(result.failedCount).toBe(1)
+    expect(result.failedRecipes).toEqual([{ paprikaId: 'a', name: 'Recipe a', kind: 'not_found', status: 404 }])
+    expect(result.failedRecipesTruncated).toBe(false)
+    expect(result.message).toContain('(1 failed to download)')
+    expect(result.diagnostics.failureSample).toMatchObject([{ uid: 'a', kind: 'not_found', status: 404 }])
+
+    // Recipe 'a' (already in the app) is not overwritten, and its cache hash is not touched,
+    // so the next sync fetches it again.
+    expect(db.recipe.update).not.toHaveBeenCalled()
+    const cachedUids = db.paprikaRecipeCache.upsert.mock.calls.map(
+      (call) => (call[0] as { where: { householdId_paprikaId: { paprikaId: string } } }).where.householdId_paprikaId.paprikaId
+    )
+    expect(cachedUids.sort()).toEqual(['b', 'c'])
+    expect(result.createdRecipes.map((r) => r.paprikaId)).toEqual(['b'])
+  })
+
+  it('a clean run is complete with no failures', async () => {
+    const { client } = fakeClient({ a: recipe('a', PLANNER) })
+    const result = await runPaprikaSync({
+      householdId: 'hh',
+      paprika: client,
+      settings: { paprikaCategories: [], paprikaMinRating: null },
+    })
+    expect(result).toMatchObject({ outcome: 'complete', failedCount: 0, failedRecipes: [] })
   })
 
   it('lets errors propagate so the caller can mark the run FAILED', async () => {

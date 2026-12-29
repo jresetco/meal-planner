@@ -2,14 +2,18 @@
  * Browser-side helper for the background Paprika sync.
  * POST /api/recipes/sync-paprika starts a run (202); GET polls it until it finishes.
  */
-import type { PaprikaSyncResult } from '@/lib/paprika/sync'
+import type { PaprikaSyncResult as FullSyncResult } from '@/lib/paprika/sync'
+
+/** The run's result as the API returns it (diagnostics are stored separately on the run). */
+export type PaprikaSyncResult = Omit<FullSyncResult, 'diagnostics'>
 
 export interface PaprikaSyncRunView {
   id: string
-  status: 'RUNNING' | 'SUCCEEDED' | 'FAILED'
+  status: 'RUNNING' | 'SUCCEEDED' | 'PARTIAL' | 'FAILED'
   phase: string | null
   fetchedCount: number
   toFetchCount: number
+  failedCount: number
   result: PaprikaSyncResult | null
   error: string | null
   startedAt: string
@@ -22,7 +26,11 @@ const MAX_WAIT_MS = 30 * 60 * 1000
 
 export function describeSyncProgress(run: PaprikaSyncRunView | null): string {
   if (!run || run.status !== 'RUNNING') return 'Syncing...'
-  if (run.toFetchCount > 0) return `Syncing ${run.fetchedCount}/${run.toFetchCount}...`
+  if (run.toFetchCount > 0) {
+    const verb = run.phase?.startsWith('Retrying') ? 'Retrying' : 'Syncing'
+    const failed = run.failedCount > 0 ? ` (${run.failedCount} failed)` : ''
+    return `${verb} ${run.fetchedCount}/${run.toFetchCount}${failed}...`
+  }
   return run.phase ? `${run.phase}...` : 'Syncing...'
 }
 
@@ -51,7 +59,7 @@ export async function waitForPaprikaSync(
     const run = await getLatestPaprikaSyncRun()
     if (!run) throw new Error('Sync run not found')
     onProgress?.(run)
-    if (run.status === 'SUCCEEDED' && run.result) return run.result
+    if ((run.status === 'SUCCEEDED' || run.status === 'PARTIAL') && run.result) return run.result
     if (run.status === 'FAILED') throw new Error(run.error || 'Failed to sync recipes')
     await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS))
   }
@@ -67,4 +75,32 @@ export async function startPaprikaSync(
   const data = await response.json()
   if (data.run) onProgress?.(data.run)
   return waitForPaprikaSync(onProgress)
+}
+
+const FAILURE_REASON: Record<string, string> = {
+  throttled: 'Paprika rate limit',
+  timeout: 'timed out',
+  not_found: 'not found in Paprika',
+  server_error: 'Paprika server error',
+  network: 'network error',
+  client_error: 'rejected by Paprika',
+  invalid_response: 'bad response',
+  unknown: 'unknown error',
+}
+
+/** Lines describing recipes that failed to download, for the sync result alert. Empty when none failed. */
+export function describeSyncFailures(result: PaprikaSyncResult): string {
+  if (!result.failedCount) return ''
+  const lines = result.failedRecipes.map((r) => {
+    const reason = FAILURE_REASON[r.kind] ?? r.kind
+    const status = r.status ? ` ${r.status}` : ''
+    return `• ${r.name ?? `Recipe not in the app yet (Paprika id ${r.paprikaId})`}: ${reason}${status}`
+  })
+  if (result.failedRecipesTruncated) {
+    lines.push(`• …and ${result.failedCount - result.failedRecipes.length} more`)
+  }
+  return (
+    `Couldn't download ${result.failedCount} recipe(s) from Paprika. They were left unchanged. ` +
+    `Run the sync again to retry them.\n${lines.join('\n')}`
+  )
 }

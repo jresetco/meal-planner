@@ -10,7 +10,11 @@ import { decrypt, isEncrypted } from '@/lib/crypto'
  * A full sync re-downloads every recipe one request at a time and can outlast Railway's
  * 5-minute HTTP request limit, so the work runs in the background in this server process:
  *   POST starts a run (or returns the one already running) with 202.
- *   GET returns the latest run; the client polls it until status is SUCCEEDED or FAILED.
+ *   GET returns the latest run; the client polls it until status is SUCCEEDED, PARTIAL or FAILED.
+ * PARTIAL means the run saved everything it downloaded but some recipes failed to download
+ * (see result.failedRecipes and diagnostics); those keep their existing data and are retried
+ * by the next sync. It is a separate status, not SUCCEEDED plus a flag, so anything that only
+ * reads the status (the UI, a future scheduled sync or alert) can't mistake it for a clean run.
  */
 
 /** A RUNNING row whose heartbeat is older than this was orphaned (e.g. a redeploy killed the process). */
@@ -25,7 +29,9 @@ function serializeRun(run: PaprikaSyncRun) {
     phase: run.phase,
     fetchedCount: run.fetchedCount,
     toFetchCount: run.toFetchCount,
+    failedCount: run.failedCount,
     result: run.result,
+    diagnostics: run.diagnostics,
     error: run.error,
     startedAt: run.startedAt,
     finishedAt: run.finishedAt,
@@ -149,18 +155,21 @@ async function executeRun(
       heartbeatAt: new Date(now),
       ...(p.fetchedCount !== undefined ? { fetchedCount: p.fetchedCount } : {}),
       ...(p.toFetchCount !== undefined ? { toFetchCount: p.toFetchCount } : {}),
+      ...(p.failedCount !== undefined ? { failedCount: p.failedCount } : {}),
     })
   }
 
   try {
-    const result = await runPaprikaSync({ householdId, paprika, settings, onProgress })
+    const { diagnostics, ...result } = await runPaprikaSync({ householdId, paprika, settings, onProgress })
     await writeChain
     await prisma.paprikaSyncRun.update({
       where: { id: runId },
       data: {
-        status: 'SUCCEEDED',
+        status: result.outcome === 'partial' ? 'PARTIAL' : 'SUCCEEDED',
         phase: 'Done',
+        failedCount: result.failedCount,
         result: JSON.parse(JSON.stringify(result)),
+        diagnostics: JSON.parse(JSON.stringify(diagnostics)),
         heartbeatAt: new Date(),
         finishedAt: new Date(),
       },

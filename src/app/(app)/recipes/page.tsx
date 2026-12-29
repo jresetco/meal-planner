@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { describeSyncProgress, startPaprikaSync } from '@/lib/paprika/sync-client'
+import { describeSyncFailures, describeSyncProgress, startPaprikaSync } from '@/lib/paprika/sync-client'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -53,8 +53,10 @@ export default function RecipesPage() {
     setIsSyncing(true)
     setSyncLabel('Syncing...')
     try {
-      await startPaprikaSync((run) => setSyncLabel(describeSyncProgress(run)))
+      const result = await startPaprikaSync((run) => setSyncLabel(describeSyncProgress(run)))
       await fetchRecipes()
+      const failures = describeSyncFailures(result)
+      if (failures) alert(`${result.message}\n\n${failures}`)
     } catch (error) {
       console.error('Sync failed:', error)
       alert(error instanceof Error ? error.message : 'Failed to sync recipes')

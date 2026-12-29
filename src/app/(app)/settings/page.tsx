@@ -1,12 +1,13 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import type { PaprikaSyncResult } from '@/lib/paprika/sync'
 import {
+  describeSyncFailures,
   describeSyncProgress,
   getLatestPaprikaSyncRun,
   startPaprikaSync,
   waitForPaprikaSync,
+  type PaprikaSyncResult,
   type PaprikaSyncRunView,
 } from '@/lib/paprika/sync-client'
 import Link from 'next/link'
@@ -162,6 +163,10 @@ export default function SettingsPage() {
     let msg = data.debug?.afterFilters === 0 && data.debug?.fetchedFromApi > 0
       ? `${data.message}\n\nDebug: ${data.debug.fetchedFromApi} recipes from Paprika, 0 after filters. Check rating (3+ stars) and category filter.`
       : data.message
+    const failures = describeSyncFailures(data)
+    if (failures) {
+      msg += `\n\n${failures}`
+    }
     const created = data.createdRecipes
     const updated = data.updatedRecipes
     if (created?.length) {
