@@ -261,7 +261,8 @@ function webMetadata(page: unknown): Metadata | null {
     title: runsText(get(primary, 'title')),
     channel: runsText(get(owner, 'title')),
     channelId: channelId || null,
-    description: expandLinks(description),
+    // YouTube shows this placeholder when the creator left the description empty
+    description: expandLinks(description).replace(/^\s*No description has been added.*$/i, ''),
   }
 }
 
