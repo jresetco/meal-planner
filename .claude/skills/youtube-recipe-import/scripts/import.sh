@@ -25,6 +25,7 @@ config="$HOME/.config/meal-planner/url"
 if [ -z "$address" ] && [ -f "$config" ]; then address=$(head -n 1 "$config" | tr -d '[:space:]'); fi
 if [ -z "$address" ]; then echo "Missing address: set MEAL_PLANNER_URL or write it to $config" >&2; exit 1; fi
 case "$address" in
+  *@*) echo 'The address must not contain @' >&2; exit 1 ;;
   https://* | http://localhost:* | http://127.0.0.1:*) ;;
   *) echo 'The address must start with https:// so the key is not sent in the clear' >&2; exit 1 ;;
 esac

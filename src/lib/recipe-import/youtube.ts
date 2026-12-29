@@ -281,7 +281,9 @@ async function oembedMetadata(fetchImpl: Fetch, videoId: string, pageWasRead: bo
     throw new VideoUnavailableError()
   }
   if (!res.ok) throw new FetchFailedError(`YouTube returned HTTP ${res.status}`)
-  const data: unknown = await res.json()
+  const data: unknown = await res.json().catch(() => {
+    throw new FetchFailedError('YouTube sent an unreadable answer')
+  })
   return { title: str(get(data, 'title')), channel: str(get(data, 'author_name')), channelId: null, description: '' }
 }
 

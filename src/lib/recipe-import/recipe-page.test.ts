@@ -102,7 +102,27 @@ describe('parseRecipeFromHtml', () => {
     const started = Date.now()
     parseRecipeFromHtml('<a '.repeat(100_000) + ' itemprop="ingredients"'.repeat(20_000), PAGE)
     parseRecipeFromHtml('<li itemprop="ingredients">x'.repeat(3000) + '<script '.repeat(50_000), PAGE)
+    parseRecipeFromHtml('<' + 'a-'.repeat(2_500_000), PAGE)
     expect(Date.now() - started).toBeLessThan(3000)
+  })
+
+  it('reads nested instruction elements once and keeps the result small', () => {
+    const ingredient = '<li itemprop="ingredients">egg</li>'
+    const nested = parseRecipeFromHtml(
+      `${ingredient}<div itemprop="recipeInstructions"><p itemprop="recipeInstructions">Boil.</p></div><p itemprop="recipeInstructions">Peel.</p>`,
+      PAGE,
+    )
+    expect(nested?.directions).toEqual(['Boil.', 'Peel.'])
+
+    const started = Date.now()
+    const huge = parseRecipeFromHtml(ingredient.repeat(5000) + '<div itemprop="recipeInstructions">step '.repeat(100_000), PAGE)!
+    expect(huge.ingredients).toHaveLength(200)
+    expect(huge.directions.join('').length).toBeLessThanOrEqual(50_000)
+    expect(Date.now() - started).toBeLessThan(3000)
+  })
+
+  it('splits an ingredient list given as one string', () => {
+    expect(parse({ recipeIngredient: '1 egg\n2 cups flour' }).ingredients).toEqual(['1 egg', '2 cups flour'])
   })
 })
 

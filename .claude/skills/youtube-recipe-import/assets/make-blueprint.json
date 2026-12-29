@@ -47,7 +47,7 @@
       "autoCommit": true,
       "autoCommitTriggerLast": true,
       "sequential": true,
-      "confidential": true,
+      "confidential": false,
       "dataloss": false,
       "dlq": false
     },

@@ -59,6 +59,7 @@ For a list, or the `@recipe` items in Todoist, collect the YouTube links and run
 |---|---|
 | `Missing address` or `Missing key` | One-time setup below |
 | `IMPORT_KEY_INVALID` | The key in the Keychain and on Railway differ. James copies it across again |
+| 401 without `IMPORT_KEY_INVALID` | The app running at that address does not have the import route yet. The key is not the problem |
 | `IMPORT_NOT_CONFIGURED` | `IMPORT_API_KEY` is not set on the server, or was set without a redeploy |
 | `PAPRIKA_FAILED` | Paprika refused or timed out. Wait before one more try; repeated writes risk blocking the regular sync |
 | `VIDEO_UNAVAILABLE` | Private, deleted or mistyped link |

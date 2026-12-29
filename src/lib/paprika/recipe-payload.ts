@@ -118,7 +118,8 @@ export function buildRecipePayload(
     on_favorites: false,
     on_grocery_list: false,
     created: paprikaTimestamp(options.now ?? new Date()),
-    ...content,
+    // An undefined value would replace the default and then vanish from the JSON
+    ...(Object.fromEntries(Object.entries(content).filter(([, v]) => v !== undefined)) as PaprikaRecipeContent),
   })
 }
 

@@ -366,7 +366,8 @@ export class PaprikaClient {
    * Create or overwrite one recipe. `payload` must hold Paprika's full field set
    * (see recipe-payload.ts); the API stores exactly what it is sent.
    * Paprika takes the recipe as gzipped JSON in a multipart field named "data". A photo goes in the
-   * same request as "photo_upload", under the filename stored in payload.photo.
+   * same request as "photo_upload", under the filename stored in payload.photo. This format comes
+   * from community notes, which disagree about photos, and has not been tried on a live account.
    * One attempt only: retrying writes could trip Paprika's throttling for the regular sync.
    */
   async saveRecipe(payload: PaprikaRecipePayload, photo?: Uint8Array): Promise<void> {

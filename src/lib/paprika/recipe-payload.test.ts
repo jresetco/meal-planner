@@ -30,6 +30,11 @@ describe('buildRecipePayload', () => {
     expect(Object.values(p)).not.toContain(undefined)
   })
 
+  it('keeps the default when a value is undefined', () => {
+    const p = buildRecipePayload({ ...content, description: undefined, categories: undefined }, { now })
+    expect(p).toMatchObject({ description: '', categories: [] })
+  })
+
   it('adds unknown fields from a template empty, never copying the template values', () => {
     const template = { uid: 'OTHER', name: 'Private', notes: 'secret', rating: 5, new_text: 'x', new_flag: true, new_list: ['a'], new_obj: { a: 1 } }
     const p = buildRecipePayload(content, { now, template })

@@ -16,7 +16,7 @@ Make.com cannot run a Claude skill, so it calls the same app endpoint the skill 
 | Parse response | Yes |
 | Timeout | 300 seconds. The default of 40 is too short when AI watches the video |
 
-The `url` value can be the bare link or text that contains one, such as a Todoist task title, as long as the text has no double quotes or line breaks. If it might, build the body with Make's "Create JSON" module.
+The `url` value can be the bare link or text that contains one, such as a Todoist task title, as long as the text has no double quotes, backslashes, tabs or line breaks. If it might, build the body with Make's "Create JSON" module.
 
 Optional body fields: `"dryRun": true` previews without saving, and `"force": true` rebuilds a recipe that was imported before and overwrites edits made in Paprika.
 
@@ -32,7 +32,7 @@ Sending the same video again is safe. It returns `already_imported` and changes 
 
 ## Todoist review task
 
-Add a Todoist "Create a Task" module after the HTTP module, with a filter between them: `needsReview` equals `true`. Map the task's content to `reviewTask.title` and its description to `reviewTask.description`. This is what makes sure an estimated or missing recipe gets checked.
+Add a Todoist "Create a Task" module after the HTTP module, with a filter between them: `needsReview` equals `true`. Map the task's content to `reviewTask.title` and its description to `reviewTask.description`. This is what makes sure an estimated or missing recipe gets checked. Sending the same recipe-less video twice creates the task twice, because this step does not look for an existing one.
 
 ## Starting point
 
@@ -43,3 +43,4 @@ Add a Todoist "Create a Task" module after the HTTP module, with a filter betwee
 1. Set `"dryRun": true` in the body and run once with a real link.
 2. Check that `recipe.ingredients` looks right.
 3. Remove `dryRun`, run again, and check the recipe in Paprika.
+4. In the scenario settings, turn on the option that keeps data confidential, so the key and recipe text stay out of the run history. The blueprint leaves it off because step 2 needs to see the output.

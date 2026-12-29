@@ -5,6 +5,8 @@ import type { PageRecipe, ParsedRecipe } from './types'
 type Json = Record<string, unknown>
 
 const MAX_DEPTH = 40
+const MAX_LINES = 200
+const MAX_CHARS = 50_000
 
 function isObject(value: unknown): value is Json {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -125,8 +127,17 @@ function findRecipes(node: unknown, out: Json[] = [], depth = 0): Json[] {
 
 // ---------------------------------------------------------------- fields
 
+/** Keeps a list to a size no real recipe exceeds. */
+function capped(lines: string[]): string[] {
+  let room = MAX_CHARS
+  return lines.slice(0, MAX_LINES).filter((line) => (room -= line.length) >= 0)
+}
+
 function ingredientsOf(recipe: Json): string[] {
-  return asArray(recipe.recipeIngredient ?? recipe.ingredients).map(clean).filter(Boolean)
+  const value = recipe.recipeIngredient ?? recipe.ingredients
+  // Some sites put the whole list in one string, one ingredient per line
+  if (typeof value === 'string') return toLines(value)
+  return asArray(value).map(clean).filter(Boolean)
 }
 
 function directionsOf(value: unknown, depth = 0): string[] {
@@ -210,7 +221,8 @@ interface Tag {
 }
 
 function tagsOf(html: string): Tag[] {
-  return Array.from(html.matchAll(/<([a-z][a-z0-9-]*)\b[^<>]*>/gi), (m) => ({
+  // The lookahead must stay: \b would let "<a-a-a-..." backtrack for hours
+  return Array.from(html.matchAll(/<([a-z][a-z0-9-]*)(?=[\s/>])[^<>]*>/gi), (m) => ({
     name: m[1].toLowerCase(),
     source: m[0],
     end: m.index + m[0].length,
@@ -237,11 +249,23 @@ function innerHtml(html: string, tag: Tag, limit: number): string {
 function microdata(html: string, pageUrl: string): ParsedRecipe | null {
   const tags = tagsOf(html)
   const props = (names: string[]) =>
-    tags.filter((tag) => attribute(tag, 'itemprop')?.split(/\s+/).some((prop) => names.includes(prop)))
+    tags
+      .filter((tag) => attribute(tag, 'itemprop')?.split(/\s+/).some((prop) => names.includes(prop)))
+      .slice(0, MAX_LINES)
   const value = (tag: Tag, limit: number) => toLines(attribute(tag, 'content') ?? innerHtml(html, tag, limit))
 
   const ingredients = props(['recipeIngredient', 'ingredients']).map((tag) => value(tag, 1000).join(' ')).filter(Boolean)
   if (!ingredients.length) return null
+
+  const directions: string[] = []
+  let readUpTo = 0
+  for (const tag of props(['recipeInstructions'])) {
+    if (tag.end <= readUpTo) continue // nested in an element already read
+    const content = attribute(tag, 'content')
+    const inner = content ?? innerHtml(html, tag, 20_000)
+    if (content === undefined) readUpTo = tag.end + inner.length
+    directions.push(...toLines(inner))
+  }
 
   const recipeStart = tags.find((tag) => /schema\.org\/Recipe\b/i.test(attribute(tag, 'itemtype') ?? ''))?.end ?? 0
   const nameTag = props(['name']).find((tag) => tag.end > recipeStart) ?? tags.find((tag) => tag.name === 'h1')
@@ -253,8 +277,8 @@ function microdata(html: string, pageUrl: string): ParsedRecipe | null {
 
   return {
     name: nameTag ? value(nameTag, 500).join(' ') : '',
-    ingredients,
-    directions: props(['recipeInstructions']).flatMap((tag) => value(tag, 20_000)),
+    ingredients: capped(ingredients),
+    directions: capped(directions),
     servings: first('recipeYield'),
     prepTime: durationOf(first('prepTime')),
     cookTime: durationOf(first('cookTime')),
@@ -281,8 +305,8 @@ export function parseRecipeFromHtml(html: string, pageUrl: string): ParsedRecipe
 
   return {
     name: clean(best.name) || clean(best.headline),
-    ingredients: bestIngredients,
-    directions: directionsOf(best.recipeInstructions),
+    ingredients: capped(bestIngredients),
+    directions: capped(directionsOf(best.recipeInstructions)),
     servings: servingsOf(best.recipeYield ?? best.yield),
     prepTime: durationOf(best.prepTime),
     cookTime: durationOf(best.cookTime),
