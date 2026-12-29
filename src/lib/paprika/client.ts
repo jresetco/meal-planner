@@ -5,7 +5,9 @@
  * - https://github.com/Syfaro/paprika-rs
  */
 
-interface PaprikaRecipe {
+import { mapWithConcurrency } from './concurrency'
+
+export interface PaprikaRecipe {
   uid: string
   name: string
   ingredients: string
@@ -39,7 +41,7 @@ interface PaprikaRecipesResponse {
 }
 
 /** Recipe list endpoint returns only uid+hash; full details come from /sync/recipe/{uid}/ */
-interface PaprikaRecipeManifest {
+export interface PaprikaRecipeManifest {
   uid: string
   hash: string
   in_trash?: boolean
@@ -248,44 +250,48 @@ export class PaprikaClient {
   /**
    * Get recipes with full details. The list endpoint returns only uid+hash;
    * we fetch each recipe individually to get name, categories, ingredients, etc.
-   * @param options.concurrency - Batch size for parallel fetches (default 8)
+   * @param options.concurrency - Max parallel recipe requests (default 8)
    * @param options.existingHashes - Map of paprikaId -> hash; skip fetch if hash matches (incremental sync)
    * @param options.alwaysRefetchUids - Manifest uids to fetch even when hash is unchanged. Use when
    *   Paprika does not bump hash on category-only edits (so planner category filter can pick up moves).
+   * @param options.manifest - Already-fetched manifest; avoids a second /sync/recipes/ call.
+   * @param options.onProgress - Called after each recipe request settles.
    */
   async getRecipes(
     options: {
       concurrency?: number
       existingHashes?: Record<string, string>
       alwaysRefetchUids?: ReadonlySet<string>
+      manifest?: PaprikaRecipeManifest[]
+      onProgress?: (done: number, total: number) => void
     } = {}
   ): Promise<PaprikaRecipe[]> {
-    const { concurrency = 8, existingHashes = {}, alwaysRefetchUids = new Set<string>() } = options
-    const manifest = await this.getRecipeManifest()
+    const {
+      concurrency = 8,
+      existingHashes = {},
+      alwaysRefetchUids = new Set<string>(),
+      onProgress,
+    } = options
+    const manifest = options.manifest ?? (await this.getRecipeManifest())
 
     // Fetch when hash changed, or when caller needs fresh details (categories, etc.)
     const toFetch = manifest.filter(
       (m) => existingHashes[m.uid] !== m.hash || alwaysRefetchUids.has(m.uid)
     )
 
-    const recipes: PaprikaRecipe[] = []
+    let done = 0
+    onProgress?.(0, toFetch.length)
+    const results = await mapWithConcurrency(toFetch, concurrency, async (m) => {
+      const recipe = await this.getRecipe(m.uid).catch((err) => {
+        console.warn(`Failed to fetch recipe ${m.uid}:`, err.message)
+        return null
+      })
+      done++
+      onProgress?.(done, toFetch.length)
+      return recipe
+    })
 
-    for (let i = 0; i < toFetch.length; i += concurrency) {
-      const batch = toFetch.slice(i, i + concurrency)
-      const batchResults = await Promise.all(
-        batch.map((m) =>
-          this.getRecipe(m.uid).catch((err) => {
-            console.warn(`Failed to fetch recipe ${m.uid}:`, err.message)
-            return null
-          })
-        )
-      )
-      for (const r of batchResults) {
-        if (r && !r.in_trash) recipes.push(r)
-      }
-    }
-
-    return recipes
+    return results.filter((r): r is PaprikaRecipe => Boolean(r && !r.in_trash))
   }
 
   /**

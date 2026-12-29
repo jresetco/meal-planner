@@ -1,6 +1,14 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import type { PaprikaSyncResult } from '@/lib/paprika/sync'
+import {
+  describeSyncProgress,
+  getLatestPaprikaSyncRun,
+  startPaprikaSync,
+  waitForPaprikaSync,
+  type PaprikaSyncRunView,
+} from '@/lib/paprika/sync-client'
 import Link from 'next/link'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -41,6 +49,7 @@ export default function SettingsPage() {
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
   const [isSyncing, setIsSyncing] = useState(false)
+  const [syncLabel, setSyncLabel] = useState('Syncing...')
   
   // Meal settings
   const [mealSettings, setMealSettings] = useState<MealSettings>({
@@ -149,47 +158,62 @@ export default function SettingsPage() {
     }
   }
 
-  const handleSyncPaprika = async () => {
+  const showSyncResult = async (data: PaprikaSyncResult) => {
+    let msg = data.debug?.afterFilters === 0 && data.debug?.fetchedFromApi > 0
+      ? `${data.message}\n\nDebug: ${data.debug.fetchedFromApi} recipes from Paprika, 0 after filters. Check rating (3+ stars) and category filter.`
+      : data.message
+    const created = data.createdRecipes
+    const updated = data.updatedRecipes
+    if (created?.length) {
+      msg += `\n\nCreated (${created.length}):\n${created.map((r) => `• ${r.name}`).join('\n')}`
+    }
+    if (updated?.length) {
+      msg += `\n\nUpdated (${updated.length}):\n${updated.map((r) => `• ${r.name}`).join('\n')}`
+    }
+    alert(msg)
+    // Refresh last sync time
+    const settingsRes = await fetch('/api/settings/meal')
+    if (settingsRes.ok) {
+      const settingsData = await settingsRes.json()
+      setMealSettings(prev => ({
+        ...prev,
+        paprikaLastSync: settingsData.paprikaLastSync,
+      }))
+    }
+  }
+
+  const runSync = async (sync: () => Promise<PaprikaSyncResult>) => {
     setIsSyncing(true)
+    setSyncLabel('Syncing...')
     try {
-      const response = await fetch('/api/recipes/sync-paprika', {
-        method: 'POST',
-      })
-      
-      const data = await response.json()
-      
-      if (response.ok) {
-        let msg = data.debug?.afterFilters === 0 && data.debug?.fetchedFromApi > 0
-          ? `${data.message}\n\nDebug: ${data.debug.fetchedFromApi} recipes from Paprika, 0 after filters. Check rating (3+ stars) and category filter.`
-          : data.message
-        const created = data.createdRecipes as { name: string; paprikaId: string }[] | undefined
-        const updated = data.updatedRecipes as { name: string; paprikaId: string }[] | undefined
-        if (created?.length) {
-          msg += `\n\nCreated (${created.length}):\n${created.map((r) => `• ${r.name}`).join('\n')}`
-        }
-        if (updated?.length) {
-          msg += `\n\nUpdated (${updated.length}):\n${updated.map((r) => `• ${r.name}`).join('\n')}`
-        }
-        alert(msg)
-        // Refresh last sync time
-        const settingsRes = await fetch('/api/settings/meal')
-        if (settingsRes.ok) {
-          const settingsData = await settingsRes.json()
-          setMealSettings(prev => ({
-            ...prev,
-            paprikaLastSync: settingsData.paprikaLastSync,
-          }))
-        }
-      } else {
-        alert(data.error || 'Failed to sync recipes')
-      }
+      await showSyncResult(await sync())
     } catch (error) {
       console.error('Error syncing recipes:', error)
-      alert('Failed to sync recipes')
+      alert(error instanceof Error ? error.message : 'Failed to sync recipes')
     } finally {
       setIsSyncing(false)
     }
   }
+
+  const onSyncProgress = (run: PaprikaSyncRunView) => setSyncLabel(describeSyncProgress(run))
+
+  const handleSyncPaprika = () => runSync(() => startPaprikaSync(onSyncProgress))
+
+  // A sync runs in the background on the server; if one is in flight (e.g. after a reload), keep showing it.
+  useEffect(() => {
+    let cancelled = false
+    getLatestPaprikaSyncRun()
+      .then((run) => {
+        if (!cancelled && run?.status === 'RUNNING') {
+          runSync(() => waitForPaprikaSync(onSyncProgress))
+        }
+      })
+      .catch((error) => console.error('Error checking Paprika sync status:', error))
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const handleAddCategory = () => {
     if (!newCategory.trim() || mealSettings.paprikaCategories.includes(newCategory.trim())) {
@@ -454,7 +478,7 @@ export default function SettingsPage() {
                 variant="outline"
               >
                 <RefreshCw className={`mr-2 h-4 w-4 ${isSyncing ? 'animate-spin' : ''}`} />
-                {isSyncing ? 'Syncing...' : 'Sync Now'}
+                {isSyncing ? syncLabel : 'Sync Now'}
               </Button>
             </div>
           </CardContent>

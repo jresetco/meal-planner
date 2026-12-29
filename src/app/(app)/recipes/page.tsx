@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
+import { describeSyncProgress, startPaprikaSync } from '@/lib/paprika/sync-client'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -25,6 +26,7 @@ interface Recipe {
 export default function RecipesPage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [isSyncing, setIsSyncing] = useState(false)
+  const [syncLabel, setSyncLabel] = useState('Syncing...')
   const [isLoading, setIsLoading] = useState(true)
   const [recipes, setRecipes] = useState<Recipe[]>([])
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null)
@@ -49,13 +51,13 @@ export default function RecipesPage() {
 
   const handleSyncPaprika = async () => {
     setIsSyncing(true)
+    setSyncLabel('Syncing...')
     try {
-      const response = await fetch('/api/recipes/sync-paprika', { method: 'POST' })
-      if (response.ok) {
-        await fetchRecipes()
-      }
+      await startPaprikaSync((run) => setSyncLabel(describeSyncProgress(run)))
+      await fetchRecipes()
     } catch (error) {
       console.error('Sync failed:', error)
+      alert(error instanceof Error ? error.message : 'Failed to sync recipes')
     } finally {
       setIsSyncing(false)
     }
@@ -108,7 +110,7 @@ export default function RecipesPage() {
         <div className="flex gap-2">
           <Button variant="outline" onClick={handleSyncPaprika} disabled={isSyncing}>
             <RefreshCw className={`mr-2 h-4 w-4 ${isSyncing ? 'animate-spin' : ''}`} />
-            Sync Paprika
+            {isSyncing ? syncLabel : 'Sync Paprika'}
           </Button>
           <Button asChild>
             <Link href="/recipes/new">
@@ -147,7 +149,7 @@ export default function RecipesPage() {
             <div className="flex gap-2">
               <Button variant="outline" onClick={handleSyncPaprika} disabled={isSyncing}>
                 <RefreshCw className={`mr-2 h-4 w-4 ${isSyncing ? 'animate-spin' : ''}`} />
-                Sync from Paprika
+                {isSyncing ? syncLabel : 'Sync from Paprika'}
               </Button>
               <Button asChild>
                 <Link href="/recipes/new">
