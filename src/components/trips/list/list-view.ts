@@ -1,0 +1,52 @@
+/** How the trip list is laid out. Pure functions. */
+import { OTHER_STORE_SECTIONS, sortItems } from '@/lib/trips/section-order'
+import type { Staple, StoreSection, Trip, TripItem } from '../data/types'
+import { listItems } from '../trip-view'
+
+/** `key` stays the same when an added item gets its stored id. */
+export interface Row {
+  key: string
+  item: TripItem
+}
+
+export interface SectionRows {
+  section: StoreSection
+  rows: Row[]
+  /** Not checked off yet. */
+  left: number
+  isOtherStore: boolean
+}
+
+/**
+ * The rows to buy, by section. The row being edited stays as it was when the
+ * edit began, even if a refresh changes, moves or removes its item.
+ */
+export function listSections(trip: Trip, rowId: (itemId: string) => string, editing: Row | null): SectionRows[] {
+  const items = listItems(trip).filter(item => rowId(item.id) !== editing?.key)
+  const sorted = editing ? sortItems([...items, editing.item], trip.sectionOrder) : items
+  return trip.sectionOrder.flatMap(section => {
+    const rows = sorted.filter(item => item.section === section).map(item => ({ key: rowId(item.id), item }))
+    if (rows.length === 0) return []
+    const left = rows.filter(row => !row.item.isChecked).length
+    return [{ section, rows, left, isOtherStore: OTHER_STORE_SECTIONS.includes(section) }]
+  })
+}
+
+const ORIGINS = { MANUAL: 'Manual', RECURRING: 'Recurring', UNIVERSAL: 'Universal' }
+
+/** Why an item is on the list: its recipes, or where else it came from. */
+export const itemSource = (item: TripItem): string =>
+  item.origin === 'RECIPE' ? item.mealNames.join(', ') : ORIGINS[item.origin]
+
+/** The key to go to when a row leaves the list: the one after it, else the one before. */
+export function neighborKey(keys: string[], key: string): string | null {
+  const index = keys.indexOf(key)
+  return keys[index + 1] ?? keys[index - 1] ?? null
+}
+
+/** Which staple "Always hide" added or switched, with its earlier mode (null = it wasn't a staple). */
+export function findNewStaple(before: Staple[], after: Staple[]): { name: string; earlier: Staple['mode'] | null } | null {
+  const modes = new Map(before.filter(s => s.isActive).map(s => [s.ingredientName, s.mode]))
+  const added = after.find(s => s.isActive && s.mode === 'ALWAYS_HAVE' && modes.get(s.ingredientName) !== 'ALWAYS_HAVE')
+  return added ? { name: added.ingredientName, earlier: modes.get(added.ingredientName) ?? null } : null
+}

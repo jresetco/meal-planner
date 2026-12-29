@@ -7,6 +7,7 @@ import {
   ensureAllIngredientsPresent,
   mergeRecurringItems,
   applySynonyms,
+  GroceryItemSchema,
   type GeneratedGroceryItem,
 } from './grocery-generator'
 
@@ -546,4 +547,9 @@ describe('isOptional flag preservation through post-processes', () => {
     expect(synth).toBeDefined()
     expect(synth.isOptional).toBe(true)
   })
+})
+
+it('the planner\'s model cannot choose Costco, which is the household\'s choice', () => {
+  expect(GroceryItemSchema.safeParse(gItem('rice', { section: 'PRODUCE' })).success).toBe(true)
+  expect(GroceryItemSchema.safeParse(gItem('rice', { section: 'COSTCO' })).success).toBe(false)
 })

@@ -1,5 +1,6 @@
 import prisma from '@/lib/db'
 import type { PaprikaClient } from '@/lib/paprika/client'
+import { parseYield } from '@/lib/trips/yield'
 import type { FetchFailureKind, RecipeFetchFailure, RecipeFetchStats } from '@/lib/paprika/recipe-fetcher'
 
 export interface PaprikaSyncSettings {
@@ -207,12 +208,16 @@ export async function runPaprikaSync(params: {
     const categoryNames = (paprikaRecipe.categories || [])
       .map((uid) => categoryMap[uid] ?? uid)
       .filter(Boolean)
+    const yieldText = paprikaRecipe.servings?.trim() || null
     return {
       name: paprikaRecipe.name,
       description: paprikaRecipe.source || null,
       ingredients: paprika.parseIngredients(paprikaRecipe.ingredients),
       instructions: paprikaRecipe.directions || null,
-      servings: parseInt(paprikaRecipe.servings) || 2,
+      // The planner reads `servings`, so keep a leading number ("8 slices") even
+      // where it isn't clearly a serving count.
+      servings: parseYield(yieldText) ?? (parseInt(paprikaRecipe.servings) || 2),
+      yieldText,
       rating: paprikaRecipe.rating || null,
       prepTime: paprikaRecipe.prep_time ? parseInt(paprikaRecipe.prep_time) || null : null,
       cookTime: paprikaRecipe.cook_time ? parseInt(paprikaRecipe.cook_time) || null : null,

@@ -1,0 +1,99 @@
+import type { ComponentPropsWithoutRef, ReactNode } from 'react'
+import { AlertCircle } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
+import { cn } from '@/lib/utils'
+import type { ApiFailure } from './data/request'
+import { MessageArea } from './message-area'
+
+/** The frame of a trips page: title, buttons on the right, content, and the message area. */
+export function TripScreen({ title, titleTestId, description, actions, children }: {
+  title: string
+  titleTestId?: string
+  description?: ReactNode
+  actions?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <div className="mx-auto max-w-3xl space-y-6">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 data-testid={titleTestId} className="break-words text-2xl font-bold tracking-tight">{title}</h1>
+          {description && <div className="mt-1 text-sm text-muted-foreground">{description}</div>}
+        </div>
+        {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+      </header>
+      {children}
+      <MessageArea />
+    </div>
+  )
+}
+
+/** A section's title with how many it holds ("Recipes 6", "Recurring buys 3 of 7"). */
+export function SectionHeading({ title, count, description, children }: {
+  title: string
+  count?: number | string
+  description?: ReactNode
+  /** Shown on the right. */
+  children?: ReactNode
+}) {
+  return (
+    <div className="flex flex-wrap items-end justify-between gap-2">
+      <div className="min-w-0">
+        <h2 className="text-lg font-semibold">
+          {title}
+          {count !== undefined && <span className="ml-2 text-sm font-medium text-muted-foreground">{count}</span>}
+        </h2>
+        {description && <p className="text-sm text-muted-foreground">{description}</p>}
+      </div>
+      {children}
+    </div>
+  )
+}
+
+export function LoadingBlock({ rows = 3 }: { rows?: number }) {
+  return (
+    <div role="status" aria-label="Loading" data-testid="loading" className="space-y-3">
+      {Array.from({ length: rows }, (_, i) => <Skeleton key={i} className="h-16" />)}
+    </div>
+  )
+}
+
+export function EmptyBlock({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <Card data-testid="empty" className="space-y-3 px-5 py-10 text-center">
+      <h2 className="text-lg font-semibold">{title}</h2>
+      {children && <div className="text-sm text-muted-foreground">{children}</div>}
+    </Card>
+  )
+}
+
+/** For data that could not be loaded. A failed change is shown by the message area instead. */
+export function ErrorBlock({ error, onRetry }: { error: ApiFailure; onRetry?: () => void }) {
+  return (
+    <Card role="alert" data-testid="error" className="space-y-3 px-5 py-10 text-center">
+      <AlertCircle className="mx-auto h-6 w-6 text-destructive" />
+      <p className="text-sm">{error.message}</p>
+      {error.reason === 'unauthorized' ? (
+        <Button variant="outline" asChild><a href="/auth/login">Sign in</a></Button>
+      ) : (
+        onRetry && <Button variant="outline" onClick={onRetry}>Try again</Button>
+      )}
+    </Card>
+  )
+}
+
+/** A native checkbox in the app's color. Put it in a label, or give it an `aria-label`. */
+export function CheckInput({ className, ...props }: Omit<ComponentPropsWithoutRef<'input'>, 'type'>) {
+  return (
+    <input
+      type="checkbox"
+      className={cn(
+        'h-5 w-5 shrink-0 cursor-pointer accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50',
+        className
+      )}
+      {...props}
+    />
+  )
+}

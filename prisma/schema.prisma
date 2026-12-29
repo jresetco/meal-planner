@@ -47,6 +47,9 @@ model Household {
   mealComponents      MealComponent[]
   grocerySectionOverrides GrocerySectionOverride[]
   ingredientSynonyms      IngredientSynonym[]
+  shoppingTrips           ShoppingTrip[]
+  simpleMeals             SimpleMeal[]
+  universalItems          UniversalItem[]
 }
 
 model PaprikaRecipeCache {
@@ -122,6 +125,9 @@ model MealSettings {
   paprikaMinRating Int?     // Min star rating to sync (0 or null = include all)
   paprikaLastSync DateTime?
 
+  // Custom store-section order for trip lists (empty = enum order)
+  sectionOrder StoreSection[] @default([])
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
@@ -165,6 +171,7 @@ model Recipe {
   ingredients  Json      // Array of { name, quantity, unit }
   instructions String?   @db.Text
   servings     Int       @default(2)
+  yieldText    String?   // Raw Paprika yield text; null = yield unknown
   rating       Int?      // 1-5 stars
   prepTime     Int?      // minutes
   cookTime     Int?      // minutes
@@ -184,7 +191,9 @@ model Recipe {
   updatedAt DateTime @updatedAt
 
   // Relations
-  plannedMeals PlannedMeal[]
+  plannedMeals    PlannedMeal[]
+  tripRecipes     TripRecipe[]
+  ingredientCache RecipeIngredientCache?
 
   @@index([householdId])
   @@index([source])
@@ -349,8 +358,9 @@ enum ComponentCategory {
 
 model GroceryList {
   id         String   @id @default(cuid())
-  mealPlanId String   @unique
-  mealPlan   MealPlan @relation(fields: [mealPlanId], references: [id], onDelete: Cascade)
+  // Null for lists that belong to a ShoppingTrip instead of a MealPlan
+  mealPlanId String?   @unique
+  mealPlan   MealPlan? @relation(fields: [mealPlanId], references: [id], onDelete: Cascade)
 
   isStale             Boolean  @default(false)
   checkedWholeMeals   String[] @default([])
@@ -360,6 +370,7 @@ model GroceryList {
 
   // Relations
   items GroceryItem[]
+  trip  ShoppingTrip?
 }
 
 model GroceryItem {
@@ -378,6 +389,21 @@ model GroceryItem {
   isChecked  Boolean @default(false)
   isStaple   Boolean @default(false) // Excluded from shopping
   isOptional Boolean @default(false) // All source ingredients were marked optional
+
+  // Trip lists (plan-based lists keep the defaults)
+  origin             GroceryItemOrigin @default(RECIPE)
+  sourceKey          String?           // Normalized name + unit family; matches derived items across rebuilds
+  universalItemId    String?           // UniversalItem this row stands for (plain column)
+  stockCheck         StockCheckState   @default(NONE)
+  isHidden           Boolean           @default(false)
+  userEditedName     Boolean           @default(false)
+  userEditedQuantity Boolean           @default(false)
+  userMovedSection   Boolean           @default(false)
+  checkedByUserId    String?
+  derivedQuantity    Float?            // What the recipes and recurring buys currently require
+  derivedUnit        String?
+  needsMore          Boolean           @default(false) // The need rose after the user dealt with the item
+  noLongerNeeded     Boolean           @default(false) // Checked off, but nothing requires it any more
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -399,8 +425,167 @@ enum StoreSection {
   PASTA_CANNED
   ASIAN_MEXICAN
   ASIAN_STORE
+  COSTCO
   BEVERAGES
   OTHER
+}
+
+enum GroceryItemOrigin {
+  RECIPE    // Derived from the trip's (or plan's) recipes
+  MANUAL    // Added by hand
+  RECURRING // From the recurring buys ticked for the trip
+  UNIVERSAL // From the universal "buy eventually" list
+}
+
+enum StockCheckState {
+  NONE    // Not a check-first item
+  PENDING // Waiting for the shopper to check the pantry
+  HAVE    // Checked: already have it
+  NEED    // Checked: needs buying
+}
+
+// ============================================
+// Shopping Trips
+// ============================================
+
+model ShoppingTrip {
+  id          String    @id @default(cuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+
+  label         String?
+  startDate     DateTime?
+  endDate       DateTime?
+  status        TripStatus @default(REVIEW)
+  pastedText    String?    @db.Text
+  pinToPaprika  Boolean    @default(false)
+  finishedAt    DateTime?
+
+  // Recurring buys ticked for this trip; needed to re-derive the list
+  recurringItemIds String[] @default([])
+
+  // Pasted items that belong to no meal: { id, name, group, section, isSectionChosen?, disposition, recurringItemId? }
+  looseItems Json?
+
+  groceryListId String?      @unique
+  groceryList   GroceryList? @relation(fields: [groceryListId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  recipes TripRecipe[]
+
+  @@index([householdId, status])
+}
+
+enum TripStatus {
+  REVIEW   // Pasted, not yet built
+  ACTIVE   // The household's current list
+  FINISHED // Read-only history
+}
+
+model TripRecipe {
+  id     String       @id @default(cuid())
+  tripId String
+  trip   ShoppingTrip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+
+  position   Int
+  sourceLine String // The pasted line as typed
+
+  kind       TripRecipeKind
+  status     TripRecipeStatus
+  confidence Float?
+
+  recipeId     String?
+  recipe       Recipe?     @relation(fields: [recipeId], references: [id], onDelete: SetNull)
+  simpleMealId String?
+  simpleMeal   SimpleMeal? @relation(fields: [simpleMealId], references: [id], onDelete: SetNull)
+
+  candidateRecipeIds String[] @default([]) // Best first, for NEEDS_PICK
+  draftSimpleMeal    Json? // Unsaved { name, ingredients, servings }; saved as a SimpleMeal on build
+  servings           Int?
+  sourceUrl          String?
+  sourceHint         String? // PAPRIKA or WEB: where the pasted line says the recipe is
+  extraItems         Json? // Items listed under the meal, as typed; bought on top of its recipe
+
+  saveSimpleMeal      Boolean  @default(true) // Save a drafted meal for future trips on build
+  excludedIngredients String[] @default([]) // Normalized names left off the list for this trip
+  outcomeMemory       Json? // What the line held as a recipe or simple meal before the user switched it
+
+  // The recipe's normalized ingredients as first used by this trip. Rebuilds
+  // reuse them while the hash matches, so item names stay the same.
+  normalizedIngredients Json?
+  normalizedHash        String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tripId])
+}
+
+enum TripRecipeKind {
+  RECIPE
+  SIMPLE_MEAL
+  UNRESOLVED
+}
+
+enum TripRecipeStatus {
+  MATCHED
+  NEEDS_PICK
+  UNMATCHED
+}
+
+model SimpleMeal {
+  id          String    @id @default(cuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+
+  name           String
+  normalizedName String
+  ingredients    Json   // Array of { name, quantity, unit, section?, optional? }
+  servings       Int    @default(2)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  tripRecipes TripRecipe[]
+
+  @@unique([householdId, normalizedName])
+}
+
+// "Buy eventually" items shown on every trip until bought
+model UniversalItem {
+  id          String    @id @default(cuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+
+  name           String
+  quantity       Float?
+  unit           String?
+  section        StoreSection @default(OTHER)
+  source         String       @default("manual") // "manual" or "api"
+  boughtAt       DateTime?
+  boughtOnTripId String?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([householdId, boughtAt])
+}
+
+// Normalized ingredients per recipe, valid while contentHash matches
+model RecipeIngredientCache {
+  id       String @id @default(cuid())
+  recipeId String @unique
+  recipe   Recipe @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+
+  contentHash String
+  items       Json
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
 
 // ============================================
@@ -430,13 +615,19 @@ model PantryStaple {
   household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
 
   ingredientName String
-  isActive       Boolean @default(true)
+  isActive       Boolean    @default(true)
+  mode           StapleMode @default(ALWAYS_HAVE)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   @@unique([householdId, ingredientName])
   @@index([householdId])
+}
+
+enum StapleMode {
+  ALWAYS_HAVE // Excluded from the list
+  CHECK_FIRST // Shown in "Check you have"
 }
 
 model RecurringGroceryItem {
@@ -450,6 +641,7 @@ model RecurringGroceryItem {
   section   StoreSection @default(OTHER)
   isActive  Boolean      @default(true)
   notes     String?
+  defaultTicked Boolean  @default(true) // Pre-ticked on the trip review screen
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
