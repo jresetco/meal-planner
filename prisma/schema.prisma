@@ -43,6 +43,7 @@ model Household {
   baselinePresets     BaselinePreset[]
   mealEditHistory     MealEditHistory[]
   paprikaRecipeCache  PaprikaRecipeCache[]
+  paprikaSyncRuns     PaprikaSyncRun[]
   mealComponents      MealComponent[]
   grocerySectionOverrides GrocerySectionOverride[]
   ingredientSynonyms      IngredientSynonym[]
@@ -58,6 +59,31 @@ model PaprikaRecipeCache {
 
   @@unique([householdId, paprikaId])
   @@index([householdId])
+}
+
+enum PaprikaSyncStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+/// One Paprika sync attempt. Sync runs in the background (it can outlast Railway's
+/// 5-minute HTTP limit); the UI polls the latest run for progress and the result.
+model PaprikaSyncRun {
+  id           String            @id @default(cuid())
+  householdId  String
+  household    Household         @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  status       PaprikaSyncStatus @default(RUNNING)
+  phase        String?
+  fetchedCount Int               @default(0)
+  toFetchCount Int               @default(0)
+  result       Json?
+  error        String?
+  startedAt    DateTime          @default(now())
+  heartbeatAt  DateTime          @default(now())
+  finishedAt   DateTime?
+
+  @@index([householdId, startedAt])
 }
 
 model MealSettings {
