@@ -71,6 +71,7 @@ const SECTION_TO_DISPLAY: Record<string, string> = {
   PASTA_CANNED: 'Pasta & Canned Goods',
   ASIAN_MEXICAN: 'Asian/Mexican',
   ASIAN_STORE: 'Asian Store',
+  COSTCO: 'Costco',
   BEVERAGES: 'Beverages',
   OTHER: 'Other',
 }

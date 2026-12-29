@@ -11,6 +11,7 @@ const UpdateRecurringSchema = z.object({
   section: z.nativeEnum(StoreSection).optional(),
   notes: z.string().max(500).nullable().optional(),
   isActive: z.boolean().optional(),
+  defaultTicked: z.boolean().optional(),
 })
 
 async function findOwned(itemId: string, householdId: string) {
@@ -51,6 +52,7 @@ export async function PATCH(
       section: body.section ?? existing.section,
       notes: body.notes === undefined ? existing.notes : (body.notes?.trim() || null),
       isActive: body.isActive ?? existing.isActive,
+      defaultTicked: body.defaultTicked,
     },
   })
 

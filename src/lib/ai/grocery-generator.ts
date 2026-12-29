@@ -1,10 +1,11 @@
 import { generateObject } from 'ai'
 import { z } from 'zod'
 import { getSimpleModel } from './provider'
+import { normalizeItemName } from '@/lib/trips/item-name'
 import type { StoreSection } from '@/types'
 
 // Schema for parsed and merged grocery items
-const GroceryItemSchema = z.object({
+export const GroceryItemSchema = z.object({
   name: z.string().describe('Standardized ingredient name'),
   quantities: z.array(z.object({
     amount: z.number().nullable(),
@@ -17,6 +18,7 @@ const GroceryItemSchema = z.object({
     canMerge: z.boolean().describe('Whether the quantities could be merged'),
     displayText: z.string().describe('Human-readable quantity text'),
   }),
+  // Without COSTCO: buying something there is the household's choice, never a guess.
   section: z.enum([
     'BREAD_BAKERY',
     'DELI_CHEESE',
@@ -52,8 +54,8 @@ const GroceryListSchema = z.object({
   })).describe('Items that could not be merged due to incompatible units'),
 })
 
-export type GeneratedGroceryItem = z.infer<typeof GroceryItemSchema>
-export type GeneratedGroceryList = z.infer<typeof GroceryListSchema>
+export type GeneratedGroceryItem = Omit<z.infer<typeof GroceryItemSchema>, 'section'> & { section: StoreSection }
+export type GeneratedGroceryList = Omit<z.infer<typeof GroceryListSchema>, 'items'> & { items: GeneratedGroceryItem[] }
 
 // ───────────────────────── Deterministic post-processing ─────────────────────────
 // The LLM is the primary engine for naming/merging/categorization, but it is
@@ -62,41 +64,7 @@ export type GeneratedGroceryList = z.infer<typeof GroceryListSchema>
 // helpers below run AFTER the LLM and make those failure modes impossible by
 // construction. Each is a pure function with unit-test coverage.
 
-/**
- * Normalize an ingredient/recurring name for equality comparison: lowercase,
- * collapse whitespace, strip a trailing parenthetical (prep modifiers like
- * "(diced, whole)"), and singularize a trailing "s"/"es" so "eggs" === "egg"
- * and "tomatoes" === "tomato". Intentionally conservative — only the final
- * token is singularized, and only when it's long enough that dropping the "s"
- * can't produce a near-empty stem.
- */
-export function normalizeItemName(raw: string): string {
-  let name = raw.toLowerCase().trim()
-  // Drop trailing parenthetical prep modifiers, e.g. "lettuce (shredded)".
-  name = name.replace(/\s*\([^)]*\)\s*$/, '').trim()
-  name = name.replace(/\s+/g, ' ')
-  if (!name) return name
-  // Singularize only the last word. The goal is a stable canonical form for
-  // equality (so "tomato" and "tomatoes" collapse), not grammatically perfect
-  // English — but the common produce plurals are handled explicitly.
-  const parts = name.split(' ')
-  const last = parts[parts.length - 1]
-  let singular = last
-  if (/[^aeiou]oes$/.test(last)) {
-    singular = last.slice(0, -2) // tomatoes -> tomato, potatoes -> potato
-  } else if (last.length > 4 && /(ss|x|z|ch|sh)es$/.test(last)) {
-    singular = last.slice(0, -2) // boxes -> box, dishes -> dish, glasses -> glass
-  } else if (
-    last.length > 3 &&
-    last.endsWith('s') &&
-    // Don't strip non-plural -s endings: -ss (glass), -us (hummus), -is (basis).
-    !/(ss|us|is)$/.test(last)
-  ) {
-    singular = last.slice(0, -1) // eggs -> egg, carrots -> carrot
-  }
-  parts[parts.length - 1] = singular
-  return parts.join(' ')
-}
+export { normalizeItemName }
 
 export interface SynonymMealForRewrite {
   name: string

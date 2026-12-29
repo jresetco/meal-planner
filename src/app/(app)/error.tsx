@@ -33,7 +33,7 @@ export default function AppError({
         <CardContent className="flex flex-col gap-2 sm:flex-row">
           <Button onClick={() => reset()}>Try again</Button>
           <Button variant="outline" asChild>
-            <Link href="/">Go to dashboard</Link>
+            <Link href="/dashboard">Go to dashboard</Link>
           </Button>
         </CardContent>
       </Card>

@@ -1,30 +1,12 @@
 import { Skeleton } from '@/components/ui/skeleton'
-import { StatCardSkeleton, ActivityCardSkeleton } from '@/components/dashboard/skeletons'
 
-export default function DashboardLoading() {
+// Shown for every page in this group that has no loading.tsx of its own.
+export default function AppLoading() {
   return (
-    <div className="space-y-8">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <Skeleton className="h-9 w-48" />
-          <Skeleton className="h-5 w-72 mt-2" />
-        </div>
-        <Skeleton className="h-10 w-40" />
-      </div>
-
-      {/* Quick Stats */}
-      <div className="grid gap-4 md:grid-cols-3">
-        <StatCardSkeleton />
-        <StatCardSkeleton />
-        <StatCardSkeleton />
-      </div>
-
-      {/* Recent Activity */}
-      <div className="grid gap-4 md:grid-cols-2">
-        <ActivityCardSkeleton />
-        <ActivityCardSkeleton />
-      </div>
+    <div className="mx-auto max-w-3xl space-y-4" role="status" aria-label="Loading">
+      <Skeleton className="h-9 w-48" />
+      <Skeleton className="h-28" />
+      <Skeleton className="h-28" />
     </div>
   )
 }
