@@ -64,6 +64,8 @@ model PaprikaRecipeCache {
 enum PaprikaSyncStatus {
   RUNNING
   SUCCEEDED
+  /// Finished and saved what it could, but some recipes could not be downloaded.
+  PARTIAL
   FAILED
 }
 
@@ -77,7 +79,10 @@ model PaprikaSyncRun {
   phase        String?
   fetchedCount Int               @default(0)
   toFetchCount Int               @default(0)
+  failedCount  Int               @default(0)
   result       Json?
+  /// Why downloads failed: counts by failure kind plus a capped sample (status, Retry-After, timing).
+  diagnostics  Json?
   error        String?
   startedAt    DateTime          @default(now())
   heartbeatAt  DateTime          @default(now())

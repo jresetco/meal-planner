@@ -5,7 +5,18 @@
  * - https://github.com/Syfaro/paprika-rs
  */
 
-import { mapWithConcurrency } from './concurrency'
+import {
+  fetchRecipesResilient,
+  parseRetryAfter,
+  PaprikaHttpError,
+  PaprikaInvalidResponseError,
+  type FetchProgress,
+  type RecipeFetchFailure,
+  type RecipeFetchStats,
+  type RetryPolicy,
+} from './recipe-fetcher'
+
+export { PaprikaAuthExpiredError, PaprikaHttpError } from './recipe-fetcher'
 
 export interface PaprikaRecipe {
   uid: string
@@ -45,6 +56,25 @@ export interface PaprikaRecipeManifest {
   uid: string
   hash: string
   in_trash?: boolean
+}
+
+/** Per-request timeout for a single recipe download. */
+const RECIPE_REQUEST_TIMEOUT_MS = 90_000
+
+export interface GetRecipesOptions {
+  /** Max parallel recipe requests (default 8). Lowered automatically when Paprika throttles. */
+  concurrency?: number
+  /** Map of paprikaId -> hash; skip fetch if hash matches (incremental sync). */
+  existingHashes?: Record<string, string>
+  /**
+   * Manifest uids to fetch even when hash is unchanged. Use when Paprika does not bump
+   * the hash on category-only edits (so the planner category filter can pick up moves).
+   */
+  alwaysRefetchUids?: ReadonlySet<string>
+  /** Already-fetched manifest; avoids a second /sync/recipes/ call. */
+  manifest?: PaprikaRecipeManifest[]
+  onProgress?: (p: FetchProgress) => void
+  retry?: RetryPolicy
 }
 
 function redactPaprikaResult(result: unknown): unknown {
@@ -250,28 +280,23 @@ export class PaprikaClient {
   /**
    * Get recipes with full details. The list endpoint returns only uid+hash;
    * we fetch each recipe individually to get name, categories, ingredients, etc.
-   * @param options.concurrency - Max parallel recipe requests (default 8)
-   * @param options.existingHashes - Map of paprikaId -> hash; skip fetch if hash matches (incremental sync)
-   * @param options.alwaysRefetchUids - Manifest uids to fetch even when hash is unchanged. Use when
-   *   Paprika does not bump hash on category-only edits (so planner category filter can pick up moves).
-   * @param options.manifest - Already-fetched manifest; avoids a second /sync/recipes/ call.
-   * @param options.onProgress - Called after each recipe request settles.
+   * Returns only the recipes; see getRecipesDetailed for failures and diagnostics.
    */
-  async getRecipes(
-    options: {
-      concurrency?: number
-      existingHashes?: Record<string, string>
-      alwaysRefetchUids?: ReadonlySet<string>
-      manifest?: PaprikaRecipeManifest[]
-      onProgress?: (done: number, total: number) => void
-    } = {}
-  ): Promise<PaprikaRecipe[]> {
-    const {
-      concurrency = 8,
-      existingHashes = {},
-      alwaysRefetchUids = new Set<string>(),
-      onProgress,
-    } = options
+  async getRecipes(options: GetRecipesOptions = {}): Promise<PaprikaRecipe[]> {
+    return (await this.getRecipesDetailed(options)).recipes
+  }
+
+  /**
+   * Like getRecipes, but also returns the recipes that could not be downloaded (with the
+   * reason) and fetch statistics. See recipe-fetcher.ts for the retry and throttling behavior.
+   * Throws PaprikaAuthExpiredError if the token stops working mid-way.
+   */
+  async getRecipesDetailed(options: GetRecipesOptions = {}): Promise<{
+    recipes: PaprikaRecipe[]
+    failures: RecipeFetchFailure[]
+    stats: RecipeFetchStats
+  }> {
+    const { concurrency = 8, existingHashes = {}, alwaysRefetchUids = new Set<string>() } = options
     const manifest = options.manifest ?? (await this.getRecipeManifest())
 
     // Fetch when hash changed, or when caller needs fresh details (categories, etc.)
@@ -279,19 +304,22 @@ export class PaprikaClient {
       (m) => existingHashes[m.uid] !== m.hash || alwaysRefetchUids.has(m.uid)
     )
 
-    let done = 0
-    onProgress?.(0, toFetch.length)
-    const results = await mapWithConcurrency(toFetch, concurrency, async (m) => {
-      const recipe = await this.getRecipe(m.uid).catch((err) => {
-        console.warn(`Failed to fetch recipe ${m.uid}:`, err.message)
-        return null
-      })
-      done++
-      onProgress?.(done, toFetch.length)
-      return recipe
+    const { recipes, failures, stats } = await fetchRecipesResilient({
+      uids: toFetch.map((m) => m.uid),
+      fetchOne: (uid) => this.getRecipe(uid),
+      concurrency,
+      retry: options.retry,
+      onProgress: options.onProgress,
     })
 
-    return results.filter((r): r is PaprikaRecipe => Boolean(r && !r.in_trash))
+    // Keep manifest order
+    return {
+      recipes: toFetch
+        .map((m) => recipes.get(m.uid))
+        .filter((r): r is PaprikaRecipe => Boolean(r && !r.in_trash)),
+      failures,
+      stats,
+    }
   }
 
   /**
@@ -307,25 +335,30 @@ export class PaprikaClient {
         Authorization: `Bearer ${this.token}`,
         'Accept': 'application/json',
       },
+      signal: AbortSignal.timeout(RECIPE_REQUEST_TIMEOUT_MS),
     })
 
     if (!response.ok) {
+      const retryAfterMs = parseRetryAfter(response.headers.get('retry-after'))
       if (response.status === 401 || response.status === 403) {
-        throw new Error('Authentication token expired. Please sync again.')
+        throw new PaprikaHttpError('Authentication token expired. Please sync again.', response.status, retryAfterMs)
       }
-      const errorText = await response.text()
-      throw new Error(`Failed to fetch recipe ${uid} from Paprika: ${response.status} ${errorText.substring(0, 200)}`)
+      const errorText = await response.text().catch(() => '')
+      throw new PaprikaHttpError(
+        `Failed to fetch recipe ${uid} from Paprika: ${response.status} ${errorText.substring(0, 200)}`,
+        response.status,
+        retryAfterMs
+      )
     }
 
     const data = await response.json()
-    
+
     if (!data.result) {
-      throw new Error(`Invalid response format for recipe ${uid}`)
+      throw new PaprikaInvalidResponseError(`Invalid response format for recipe ${uid}`)
     }
-    
+
     return data.result
   }
-
   /**
    * Filter recipes by rating and categories.
    * - Recipe categories from Paprika API are UUIDs, not names. Pass categoryMap (uid->name) to filter by name.
