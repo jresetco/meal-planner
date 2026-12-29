@@ -33,8 +33,8 @@ export function PastTrips({ trips, activeTrip, reopeningId, onReopen }: {
                     <p className="line-clamp-2 break-words text-sm text-muted-foreground">{trip.mealNames.join(', ')}</p>
                   )}
                 </div>
-                <div className="flex gap-2">
-                  <Button asChild variant="outline" size="sm">
+                <div className="flex gap-2 max-md:w-full">
+                  <Button asChild variant="outline" size="sm" className="max-md:h-11 max-md:flex-1">
                     <Link
                       href={`/trips/${trip.id}`}
                       data-testid={`view-trip-${n}`}
@@ -46,6 +46,7 @@ export function PastTrips({ trips, activeTrip, reopeningId, onReopen }: {
                   <Button
                     variant="outline"
                     size="sm"
+                    className="max-md:h-11 max-md:flex-1"
                     data-testid={`reopen-trip-${n}`}
                     aria-label={`Reopen ${tripName(trip)}`}
                     disabled={reopeningId !== null}

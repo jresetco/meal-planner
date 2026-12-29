@@ -1,21 +1,26 @@
 'use client'
 
-import { useSyncExternalStore } from 'react'
+import { useSyncExternalStore, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { clearMessage, getMessage, subscribeToMessage } from './data/messages'
 
-const BUTTON = 'min-h-9 rounded-md px-3 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white'
+const BUTTON = 'min-h-11 min-w-11 md:min-h-9 md:min-w-0 rounded-md px-3 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white'
 
 /** Shows the current message. `TripScreen` includes it; other pages add it once. */
-export function MessageArea() {
+export function MessageArea({ children }: {
+  /** Stays above the message, such as `<SyncNotice />`. */
+  children?: ReactNode
+}) {
   const message = useSyncExternalStore(subscribeToMessage, getMessage, () => null)
   return (
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 bottom-20 z-50 flex justify-center px-3 print:hidden"
+      // On a phone above the bottom navigation, and above the review's own bar where there is one.
+      className="pointer-events-none fixed inset-x-0 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-50 flex flex-col items-center gap-2 px-3 max-md:in-[body:has([data-bottom-bar])]:bottom-[calc(9rem+env(safe-area-inset-bottom))] md:bottom-20 print:hidden"
     >
+      {children}
       {message && (
         <div
           key={message.id}

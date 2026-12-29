@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
@@ -8,10 +8,12 @@ import { Card } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ErrorBlock, LoadingBlock, TripScreen } from '../blocks'
 import { FinishTripDialog } from '../confirm-dialog'
-import { clearMessage, showMessage, useTrip } from '../data'
+import { clearMessage, showMessage, useTrip, useTripSync } from '../data'
 import type { Trip } from '../data/types'
+import { SyncNotice } from '../sync-notice'
 import { excludedItems, formatTripDates, stockItems, tripName } from '../trip-view'
-import { ActiveList } from './active-list'
+import { useKeepPlace } from '../use-keep-place'
+import { ActiveList, TAB, TAB_LIST } from './active-list'
 import { ExcludedItems, ListSections } from './list-sections'
 import { listSections, type Row } from './list-view'
 import { StockBlock } from './stock-block'
@@ -25,6 +27,10 @@ export function TripListScreen({ id }: { id: string }) {
   const { trip, error, saving, refresh, finish } = store
   const [isAskingFinish, setIsAskingFinish] = useState(false)
   const [isBusy, setIsBusy] = useState(false)
+  /** From the moment the trip is being finished here until this screen is left. */
+  const [isFinishing, setIsFinishing] = useState(false)
+  const keepPlace = useKeepPlace()
+  const { problem, hasEnded, currentTrip } = useTripSync(store, id, { isPaused: isFinishing, around: keepPlace })
   const status = trip?.status
 
   useEffect(() => {
@@ -48,14 +54,24 @@ export function TripListScreen({ id }: { id: string }) {
     )
   }
   if (trip.status === 'REVIEW') return <TripScreen title={tripName(trip)}><LoadingBlock rows={6} /></TripScreen>
-  if (trip.status === 'FINISHED') return <FinishedTrip trip={trip} reopen={store.reopen} />
+  if (trip.status === 'FINISHED') {
+    return (
+      <FinishedTrip
+        trip={trip}
+        reopen={store.reopen}
+        note={hasEnded && <EndedElsewhere currentTrip={currentTrip} />}
+        notice={<SyncNotice problem={problem} />}
+      />
+    )
+  }
 
   const confirmFinish = async () => {
     setIsBusy(true)
+    setIsFinishing(true)
     const result = await finish()
     setIsBusy(false)
     setIsAskingFinish(false)
-    if (!result.ok) return
+    if (!result.ok) return setIsFinishing(false)
     showMessage('Trip finished.')
     router.push('/')
   }
@@ -64,17 +80,19 @@ export function TripListScreen({ id }: { id: string }) {
     <TripScreen
       title={tripName(trip)}
       titleTestId="trip-title"
+      isCompact
       description={formatTripDates(trip)}
       actions={
         <Button
           variant="outline"
           data-testid="finish-trip-btn"
-          className="print:hidden"
+          className="max-md:h-11 print:hidden"
           onClick={() => setIsAskingFinish(true)}
         >
           Finish trip
         </Button>
       }
+      notice={<SyncNotice problem={problem} />}
     >
       <ActiveList trip={trip} store={store} />
       <FinishTripDialog
@@ -90,10 +108,45 @@ export function TripListScreen({ id }: { id: string }) {
 
 const ownId = (itemId: string) => itemId
 
-function FinishedTrip({ trip, reopen }: { trip: Trip; reopen: ReturnType<typeof useTrip>['reopen'] }) {
+/** Shown when the list that was open here can't be changed any more, with the way to the current one. */
+function EndedElsewhere({ currentTrip }: {
+  /** Null when there is none, undefined when that isn't known yet. */
+  currentTrip: { id: string; name: string } | null | undefined
+}) {
+  const box = useRef<HTMLDivElement>(null)
+  // The page may be scrolled far down the list that has just become read-only.
+  useEffect(() => box.current?.focus(), [])
+  return (
+    <div
+      ref={box}
+      tabIndex={-1}
+      data-testid="ended-elsewhere"
+      className="space-y-3 rounded-lg border border-amber-300 bg-amber-100 px-4 py-3 text-sm text-amber-900 focus:outline-none"
+    >
+      <p>
+        <strong className="block text-base">This trip was finished on another device.</strong>
+        {currentTrip && `The current trip is ${currentTrip.name}.`}
+        {currentTrip === null && 'No trip is active now. Reopen this one to go on with it.'}
+      </p>
+      <Button asChild className="max-md:h-12 max-md:w-full max-md:text-base">
+        {currentTrip
+          ? <Link href={`/trips/${currentTrip.id}`} data-testid="current-trip-link">Open the current list</Link>
+          : <Link href="/" data-testid="all-trips-link">Go to trips</Link>}
+      </Button>
+    </div>
+  )
+}
+
+function FinishedTrip({ trip, reopen, note, notice }: {
+  trip: Trip
+  reopen: ReturnType<typeof useTrip>['reopen']
+  /** Takes the place of the usual words about a finished trip. */
+  note: ReactNode
+  notice: ReactNode
+}) {
   const [isBusy, setIsBusy] = useState(false)
   const [refusal, setRefusal] = useState('')
-  const sections = listSections(trip, ownId, null)
+  const sections = listSections(trip, ownId)
   const stock: Row[] = stockItems(trip).map(item => ({ key: item.id, item }))
   const excluded = excludedItems(trip)
 
@@ -112,16 +165,20 @@ function FinishedTrip({ trip, reopen }: { trip: Trip; reopen: ReturnType<typeof 
     <TripScreen
       title={tripName(trip)}
       titleTestId="trip-title"
+      isCompact
       description={formatTripDates(trip)}
       actions={
-        <Button variant="outline" data-testid="reopen-trip-btn" disabled={isBusy} onClick={() => void tryReopen()}>
+        <Button variant="outline" data-testid="reopen-trip-btn" className="max-md:h-11" disabled={isBusy} onClick={() => void tryReopen()}>
           {isBusy ? 'Reopening…' : 'Reopen'}
         </Button>
       }
+      notice={notice}
     >
-      <p data-testid="finished-note" className="rounded-lg border bg-card px-4 py-3 text-sm">
-        This trip is finished. Reopen it to change the list.
-      </p>
+      {note || (
+        <p data-testid="finished-note" className="rounded-lg border bg-card px-4 py-3 text-sm">
+          This trip is finished. Reopen it to change the list.
+        </p>
+      )}
       {refusal && (
         <p role="alert" data-testid="reopen-refused" className="rounded-lg bg-amber-100 px-4 py-3 text-sm text-amber-900">
           {refusal}. <Link href="/" className="font-semibold underline">Go to trips</Link>
@@ -130,11 +187,11 @@ function FinishedTrip({ trip, reopen }: { trip: Trip; reopen: ReturnType<typeof 
       <TripProgress trip={trip} />
       <TripRecipes lines={trip.lines} />
       <Tabs defaultValue="list" className="space-y-4">
-        <TabsList className="print:hidden">
-          <TabsTrigger value="list" data-testid="tab-active">List</TabsTrigger>
-          <TabsTrigger value="excluded" data-testid="tab-excluded">Excluded by pantry ({excluded.length})</TabsTrigger>
+        <TabsList className={TAB_LIST}>
+          <TabsTrigger value="list" data-testid="tab-active" className={TAB}>List</TabsTrigger>
+          <TabsTrigger value="excluded" data-testid="tab-excluded" className={TAB}>Excluded by pantry ({excluded.length})</TabsTrigger>
         </TabsList>
-        <TabsContent value="list" className="space-y-6">
+        <TabsContent value="list" className="space-y-4 md:space-y-6">
           <StockBlock rows={stock} />
           <ListSections sections={sections} sectionOrder={trip.sectionOrder} />
           {sections.length === 0 && <Card className="px-5 py-8 text-center text-sm text-muted-foreground">Nothing was on this list.</Card>}

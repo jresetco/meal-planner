@@ -20,6 +20,9 @@ export function NeedsMoreTag({ item }: { item: TripItem }) {
   )
 }
 
+/** Changes when the row itself moves; see `useKeepPlace`. */
+const placeOf = (item: TripItem) => `${item.section} ${item.isChecked}`
+
 /** One item to buy. The label covers everything but the menu, so a tap on the row checks it off. */
 export function ItemRow({ rowKey, item, sections, onCheck, actions }: {
   rowKey: string
@@ -33,10 +36,10 @@ export function ItemRow({ rowKey, item, sections, onCheck, actions }: {
   const isEdited = item.sourceKey !== null && (item.userEditedQuantity || item.userEditedName)
   const text = cn(item.isChecked && 'line-through', (item.isChecked || item.isOptional) && 'text-muted-foreground', item.isOptional && 'italic')
   return (
-    <li data-testid={`item-${item.id}`} className="relative flex items-center pr-1">
+    <li data-testid={`item-${item.id}`} data-place={placeOf(item)} className="relative flex items-center pr-1">
       <label
         className={cn(
-          'flex min-h-15 min-w-0 flex-1 touch-manipulation items-center gap-3 py-2 pl-3 pr-2 sm:min-h-12',
+          'flex min-h-15 min-w-0 flex-1 touch-manipulation items-center gap-3 py-2 pl-3 pr-2 md:min-h-12',
           onCheck && 'cursor-pointer'
         )}
       >
@@ -48,7 +51,7 @@ export function ItemRow({ rowKey, item, sections, onCheck, actions }: {
           checked={item.isChecked}
           disabled={!onCheck}
           onChange={event => onCheck?.(event.target.checked)}
-          className="h-6 w-6 sm:h-5 sm:w-5"
+          className="h-6 w-6 md:h-5 md:w-5"
         />
         <span className="min-w-0 flex-1">
           <span className={cn('block break-words', text)}>{item.name}</span>
@@ -112,7 +115,7 @@ export function EditItemRow({ item, onSave, onCancel }: {
   }
 
   return (
-    <li data-testid={`item-${item.id}`} className="p-2">
+    <li data-testid={`item-${item.id}`} data-place={placeOf(item)} className="p-2">
       <form
         onSubmit={submit}
         noValidate
@@ -130,7 +133,7 @@ export function EditItemRow({ item, onSave, onCancel }: {
           maxLength={200}
           value={name}
           onChange={event => setName(event.target.value)}
-          className="h-11 min-w-0 flex-[2_1_10rem] text-base sm:h-10 sm:text-sm"
+          className="h-11 min-w-0 flex-[2_1_10rem] max-md:basis-full md:h-10"
         />
         <Input
           ref={amountInput}
@@ -142,10 +145,10 @@ export function EditItemRow({ item, onSave, onCancel }: {
           maxLength={40}
           value={amount}
           onChange={event => setAmount(event.target.value)}
-          className="h-11 min-w-0 flex-[1_1_6rem] text-base sm:h-10 sm:text-sm"
+          className="h-11 min-w-0 flex-[1_1_6rem] md:h-10"
         />
-        <Button type="submit" data-testid="item-edit-save" className="h-11 sm:h-10">Save</Button>
-        <Button type="button" variant="ghost" data-testid="item-edit-cancel" className="h-11 sm:h-10" onClick={onCancel}>
+        <Button type="submit" data-testid="item-edit-save" className="h-11 md:h-10">Save</Button>
+        <Button type="button" variant="ghost" data-testid="item-edit-cancel" className="h-11 md:h-10" onClick={onCancel}>
           Cancel
         </Button>
       </form>

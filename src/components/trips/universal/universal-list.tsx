@@ -8,21 +8,28 @@ import { cn } from '@/lib/utils'
 import {
   CheckInput, EmptyBlock, ErrorBlock, LoadingBlock, Tag, TripScreen, formatAmount, listItems, sectionLabel,
 } from '@/components/trips'
-import { showMessage, showUndo, tripsApi, useResource, useUniversalItems, type UniversalListItem } from '@/components/trips/data'
+import { showMessage, showUndo, useUniversalItems, useUniversalSync, type UniversalListItem } from '@/components/trips/data'
+import { StickyBar } from '../sticky-bar'
+import { SyncNotice } from '../sync-notice'
+import { useKeepPlace } from '../use-keep-place'
 import { ItemForm, NO_FIELDS, type ItemFields, type ItemValues } from './item-form'
 
 export function UniversalList() {
-  const { items, error, refresh, addItem, updateItem, removeItem } = useUniversalItems()
-  // Only for the "on this trip" tags; without an answer they are left out.
-  const { data: snapshot, refresh: refreshTrip } = useResource(() => tripsApi.active())
+  const store = useUniversalItems()
+  const { items, error, refresh, addItem, updateItem, removeItem } = store
+  // The trip is only for the "on this trip" tags; without an answer they are left out.
+  const { activeTrip, problem, pollNow: refreshTrip } = useUniversalSync(store, { around: useKeepPlace() })
   const [draft, setDraft] = useState(NO_FIELDS)
   const [isBoughtOpen, setIsBoughtOpen] = useState(false)
+  /** Being edited, as they were when the edit began: they stay in place whatever happens to them elsewhere. */
+  const [editing, setEditing] = useState<UniversalListItem[]>([])
 
-  const activeTrip = snapshot?.changed ? snapshot.trip : null
   const onTrip = new Set(activeTrip ? listItems(activeTrip).map(item => item.universalItemId) : [])
-  const open = items?.filter(item => !item.boughtAt) ?? []
+  const isHeld = (item: UniversalListItem) => editing.some(({ id }) => id === item.id)
+  const open = [...(items ?? []).filter(item => !item.boughtAt && !isHeld(item)), ...editing]
+  if (editing.length > 0) open.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
   const bought = (items ?? [])
-    .filter(item => item.boughtAt)
+    .filter(item => item.boughtAt && !isHeld(item))
     .sort((a, b) => (b.boughtAt ?? '').localeCompare(a.boughtAt ?? ''))
 
   const add = async (values: ItemValues) => {
@@ -30,7 +37,7 @@ export function UniversalList() {
     // Cleared at once, so that the next item can be typed while this one is being saved.
     setDraft(NO_FIELDS)
     const result = await addItem(values)
-    if (result.ok) void refreshTrip()
+    if (result.ok) refreshTrip()
     else setDraft(current => (current.name ? current : entered))
   }
 
@@ -54,9 +61,15 @@ export function UniversalList() {
       item={item}
       isOnTrip={!item.boughtAt && onTrip.has(item.id)}
       onBought={isBought => setBought(item, isBought)}
+      onEditing={isOn => setEditing(current => [...current.filter(({ id }) => id !== item.id), ...(isOn ? [item] : [])])}
       onEdit={async values => {
-        const result = await updateItem(item.id, values)
-        if (result.ok) void refreshTrip()
+        // Only what was changed, so that nothing the other shopper changed meanwhile is overwritten.
+        const change = Object.fromEntries(
+          Object.entries(values).filter(([field, value]) => value !== item[field as keyof ItemValues])
+        ) as Partial<ItemValues>
+        if (Object.keys(change).length === 0) return true
+        const result = await updateItem(item.id, change)
+        if (result.ok) refreshTrip()
         return result.ok
       }}
       onRemove={() => remove(item)}
@@ -68,9 +81,11 @@ export function UniversalList() {
     const Chevron = isBoughtOpen ? ChevronDown : ChevronRight
     return (
       <>
-        <ItemForm idPrefix="universal-add" fields={draft} onChange={setDraft} onSubmit={add}>
-          <Button type="submit" data-testid="universal-add-btn" disabled={!draft.name.trim()}>Add</Button>
-        </ItemForm>
+        <StickyBar>
+          <ItemForm idPrefix="universal-add" fields={draft} onChange={setDraft} onSubmit={add}>
+            <Button type="submit" data-testid="universal-add-btn" className="max-md:h-11" disabled={!draft.name.trim()}>Add</Button>
+          </ItemForm>
+        </StickyBar>
         {open.length > 0
           ? <Card><ul data-testid="universal-open" className="divide-y">{open.map(row)}</ul></Card>
           : <EmptyBlock title="Nothing waiting to be bought">Items you add here show up on every trip.</EmptyBlock>}
@@ -78,7 +93,7 @@ export function UniversalList() {
           <section className="space-y-2">
             <Button
               variant="ghost"
-              className="-ml-3 gap-1 px-3"
+              className="-ml-3 gap-1 px-3 max-md:h-11"
               data-testid="universal-bought-toggle"
               aria-expanded={isBoughtOpen}
               onClick={() => setIsBoughtOpen(!isBoughtOpen)}
@@ -97,16 +112,19 @@ export function UniversalList() {
     <TripScreen
       title="Universal list"
       description="Things to pick up whenever you see them. They stay on every trip until bought."
+      notice={<SyncNotice problem={problem} />}
     >
       {content()}
     </TripScreen>
   )
 }
 
-function ItemRow({ item, isOnTrip, onBought, onEdit, onRemove }: {
+function ItemRow({ item, isOnTrip, onBought, onEditing, onEdit, onRemove }: {
   item: UniversalListItem
   isOnTrip: boolean
   onBought: (isBought: boolean) => void
+  /** The form was opened or closed. */
+  onEditing: (isOn: boolean) => void
   /** Resolves to whether it was saved. */
   onEdit: (values: ItemValues) => Promise<boolean>
   onRemove: () => void
@@ -115,28 +133,34 @@ function ItemRow({ item, isOnTrip, onBought, onEdit, onRemove }: {
   const [isSaving, setIsSaving] = useState(false)
   const isBought = item.boughtAt !== null
   const amount = formatAmount(item.quantity, item.unit)
+  const place = String(isBought)
 
   if (edit) {
+    const close = () => {
+      setEdit(null)
+      onEditing(false)
+    }
     const save = async (values: ItemValues) => {
       setIsSaving(true)
       const isSaved = await onEdit(values)
       setIsSaving(false)
-      if (isSaved) setEdit(null)
+      if (isSaved) close()
     }
     return (
-      <li data-testid={`universal-item-${item.id}`} className="p-3">
+      <li data-testid={`universal-item-${item.id}`} data-place={place} className="p-3">
         <ItemForm idPrefix="universal-edit" fields={edit} onChange={setEdit} onSubmit={save}>
-          <Button type="submit" data-testid="universal-edit-save" disabled={isSaving}>Save</Button>
-          <Button type="button" variant="ghost" disabled={isSaving} onClick={() => setEdit(null)}>Cancel</Button>
+          <Button type="submit" className="max-md:h-11" data-testid="universal-edit-save" disabled={isSaving}>Save</Button>
+          <Button type="button" variant="ghost" className="max-md:h-11" disabled={isSaving} onClick={close}>Cancel</Button>
         </ItemForm>
       </li>
     )
   }
 
   return (
-    <li data-testid={`universal-item-${item.id}`} className="flex min-h-14 items-center gap-1 px-3 py-1.5">
-      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-1.5">
+    <li data-testid={`universal-item-${item.id}`} data-place={place} className="flex min-h-15 items-center pr-1 md:min-h-14 md:gap-1 md:px-3 md:py-1.5">
+      <label className="flex min-w-0 flex-1 cursor-pointer touch-manipulation items-center gap-3 max-md:min-h-15 max-md:pl-3 py-1.5">
         <CheckInput
+          className="h-6 w-6 md:h-5 md:w-5"
           data-testid={`universal-check-${item.id}`}
           aria-label={`${item.name} bought`}
           checked={isBought}
@@ -155,12 +179,15 @@ function ItemRow({ item, isOnTrip, onBought, onEdit, onRemove }: {
         <Button
           variant="ghost"
           size="icon"
-          className="shrink-0"
+          className="shrink-0 max-md:h-12 max-md:w-11"
           data-testid={`universal-edit-${item.id}`}
           aria-label={`Edit ${item.name}`}
           // An item still being added gets a new id, which would close the form.
           disabled={item.id.startsWith('new-')}
-          onClick={() => setEdit({ name: item.name, amount, section: item.section })}
+          onClick={() => {
+            setEdit({ name: item.name, amount, section: item.section })
+            onEditing(true)
+          }}
         >
           <Pencil className="h-4 w-4" />
         </Button>
@@ -168,7 +195,7 @@ function ItemRow({ item, isOnTrip, onBought, onEdit, onRemove }: {
       <Button
         variant="ghost"
         size="icon"
-        className="shrink-0"
+        className="shrink-0 max-md:h-12 max-md:w-11"
         data-testid={`universal-remove-${item.id}`}
         aria-label={`Remove ${item.name}`}
         onClick={onRemove}

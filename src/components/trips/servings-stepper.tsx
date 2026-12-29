@@ -7,7 +7,7 @@ export const YIELD_UNKNOWN = 'Yield not recorded in Paprika. Amounts used as wri
 
 const MAX_SERVINGS = 100
 const BUTTON =
-  'flex h-9 w-9 items-center justify-center rounded-md hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 disabled:hover:bg-transparent'
+  'flex h-11 w-11 items-center md:h-9 md:w-9 justify-center rounded-md hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40 disabled:hover:bg-transparent'
 
 /** Minus, number, plus. Without a known yield nothing can be scaled: it shows "?" and is disabled. */
 export function ServingsStepper({ index, idPrefix = 'servings', servings, writtenYield, onChange, disabled = false }: {

@@ -9,14 +9,15 @@ export function ActiveTripCard({ trip }: { trip: TripListEntry }) {
   const { trip: detail, error } = useTrip(trip.id)
   const progress = detail && tripProgress(detail)
   return (
-    <Card data-testid="active-trip-card" className="space-y-4 p-5">
-      <div className="flex flex-wrap items-start justify-between gap-4">
+    <Card data-testid="active-trip-card" className="flex flex-col gap-4 p-4 md:p-5">
+      {/* On a phone the button goes below the progress, across the whole card. */}
+      <div className="flex flex-wrap items-start justify-between gap-4 max-md:contents">
         <div className="min-w-0">
           <Tag tone="ok">Active trip</Tag>
           <h2 className="mt-2 break-words text-xl font-semibold">{tripName(trip)}</h2>
           <p className="text-sm text-muted-foreground">{formatTripDates(trip)}</p>
         </div>
-        <Button asChild>
+        <Button asChild className="max-md:order-last max-md:h-12 max-md:text-base">
           <Link href={`/trips/${trip.id}`} data-testid="open-list-btn">Open list</Link>
         </Button>
       </div>

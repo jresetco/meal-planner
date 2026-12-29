@@ -5,8 +5,7 @@
  * `{ data, error, saving, refresh, mutate }`; most add ready-made changes.
  * A failed change is undone and its message shown in `<MessageArea />`.
  *
- * Polling later: call `store.refresh()` on a timer in `useStore`, or give the
- * trip store a `load` that asks `tripsApi.active(since)`. Screens stay the same.
+ * `sync.ts` keeps the trip and the universal list up to date with other devices.
  */
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { simpleMealsApi, tripsApi, universalItemsApi } from './api'

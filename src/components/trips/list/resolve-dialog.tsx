@@ -49,7 +49,7 @@ export function ResolveDialog({ line, index, actions, updateLine, onRemove, onCl
           />
         </ul>
         <DialogFooter>
-          <Button data-testid="resolve-done-btn" variant={line.isReady ? 'default' : 'outline'} onClick={onClose}>
+          <Button data-testid="resolve-done-btn" className="max-md:h-11" variant={line.isReady ? 'default' : 'outline'} onClick={onClose}>
             {line.isReady ? 'Done' : 'Decide later'}
           </Button>
         </DialogFooter>

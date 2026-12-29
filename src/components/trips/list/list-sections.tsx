@@ -2,8 +2,10 @@
 
 import Link from 'next/link'
 import { Card } from '@/components/ui/card'
+import { cn } from '@/lib/utils'
 import { formatAmount } from '../amounts'
 import type { ItemChange, StoreSection, TripItem } from '../data/types'
+import { STICKY_HEADING } from '../sticky-bar'
 import { sectionLabel } from '../trip-view'
 import type { ItemActions } from './item-menu'
 import { EditItemRow, ItemRow } from './item-row'
@@ -26,7 +28,7 @@ export function ListSections({ sections, sectionOrder, handlers }: {
 }) {
   const block = ({ section, rows, left }: SectionRows, Heading: 'h2' | 'h3') => (
     <section key={section} data-section={section} aria-label={sectionLabel(section)}>
-      <div className="mb-1 flex items-baseline justify-between gap-2 px-1">
+      <div data-testid={`section-heading-${section}`} className={cn('flex items-baseline justify-between gap-2 px-1 md:mb-1', STICKY_HEADING)}>
         <Heading className="font-semibold">{sectionLabel(section)}</Heading>
         <span className="shrink-0 text-sm text-muted-foreground">{left > 0 ? `${left} left` : 'Done'}</span>
       </div>

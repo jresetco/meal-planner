@@ -57,8 +57,9 @@ function LoginPageInner() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-950 px-4">
-      <div className="w-full max-w-md rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shadow-sm p-6">
+    // On a phone the form is near the top, where the keyboard doesn't cover it.
+    <div className="flex min-h-dvh justify-center bg-gray-50 px-4 pt-[calc(3rem+env(safe-area-inset-top))] pb-[calc(1rem+env(safe-area-inset-bottom))] md:min-h-screen md:items-center md:py-0 dark:bg-gray-950">
+      <div className="w-full max-w-md self-start rounded-lg border border-gray-200 bg-white p-5 shadow-sm md:self-auto md:p-6 dark:border-gray-800 dark:bg-gray-900">
         <h1 className="text-2xl font-semibold text-gray-900 dark:text-gray-100 mb-2">
           Meal Planner
         </h1>
@@ -87,9 +88,11 @@ function LoginPageInner() {
                 type="email"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
-                className="w-full px-3 py-2 rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="w-full px-3 py-2 max-md:h-12 rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 placeholder="you@example.com"
                 autoComplete="email"
+                autoCapitalize="none"
+                enterKeyHint="send"
                 required
               />
             </div>
@@ -97,7 +100,7 @@ function LoginPageInner() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full inline-flex justify-center items-center px-4 py-2 rounded-md text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full inline-flex justify-center items-center px-4 py-2 max-md:h-12 rounded-md text-sm max-md:text-base font-medium text-white bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               {loading ? 'Sending…' : 'Send magic link'}
             </button>
@@ -105,7 +108,7 @@ function LoginPageInner() {
         )}
 
         {error && (
-          <p className="mt-4 text-sm text-red-700 dark:text-red-400">{error}</p>
+          <p role="alert" className="mt-4 text-sm text-red-700 dark:text-red-400">{error}</p>
         )}
       </div>
     </div>

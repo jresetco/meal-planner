@@ -81,6 +81,16 @@ body {
   color: hsl(var(--foreground));
 }
 
+/* iOS zooms the page when a field with smaller text gets the focus. Outside the
+   layers, so that it wins over the `text-sm` of the shared inputs. */
+@media (width < 48rem), (pointer: coarse) {
+  input:not([type='checkbox'], [type='radio'], .text-lg),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
 /* Custom scrollbar */
 ::-webkit-scrollbar {
   width: 8px;

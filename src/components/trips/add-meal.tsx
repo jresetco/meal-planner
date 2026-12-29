@@ -20,6 +20,7 @@ export function AddMeal({ isAdding, onAdd }: { isAdding: boolean; onAdd: (text: 
         <Input
           id="add-meal"
           autoComplete="off"
+          className="max-md:h-11"
           maxLength={500}
           placeholder="Tacos: ground beef, salsa"
           data-testid="add-meal-input"
@@ -27,7 +28,7 @@ export function AddMeal({ isAdding, onAdd }: { isAdding: boolean; onAdd: (text: 
           readOnly={isAdding}
           onChange={event => setText(event.target.value)}
         />
-        <Button type="submit" variant="outline" data-testid="add-meal-btn" disabled={isAdding || !text.trim()}>
+        <Button type="submit" variant="outline" className="max-md:h-11" data-testid="add-meal-btn" disabled={isAdding || !text.trim()}>
           {isAdding && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
           {isAdding ? 'Matching…' : 'Add'}
         </Button>

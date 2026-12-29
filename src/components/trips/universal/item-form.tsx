@@ -3,6 +3,7 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Input } from '@/components/ui/input'
 import { STORE_SECTIONS } from '@/lib/constants'
+import { cn } from '@/lib/utils'
 import { parseAmount } from '@/components/trips'
 import type { StoreSection } from '@/components/trips/data'
 import { NativeSelect } from '@/components/trips/settings/native-select'
@@ -32,6 +33,7 @@ export function ItemForm({ idPrefix, fields, onChange, onSubmit, children }: {
   /** The buttons. */
   children: ReactNode
 }) {
+  const isAdding = idPrefix === 'universal-add'
   const errorId = useId()
   const [error, setError] = useState<string | null>(null)
 
@@ -58,7 +60,8 @@ export function ItemForm({ idPrefix, fields, onChange, onSubmit, children }: {
           autoComplete="off"
           maxLength={200}
           data-testid={`${idPrefix}-name`}
-          className="min-w-0 flex-1 basis-48"
+          // On a phone the bar for adding is one row; the section is chosen by the server and can be edited.
+          className={cn('min-w-0 flex-1 max-md:h-11', isAdding ? 'basis-24 md:basis-48' : 'basis-48')}
           value={fields.name}
           onChange={event => change({ name: event.target.value })}
         />
@@ -70,18 +73,18 @@ export function ItemForm({ idPrefix, fields, onChange, onSubmit, children }: {
           data-testid={`${idPrefix}-qty`}
           aria-invalid={error !== null}
           aria-describedby={error ? errorId : undefined}
-          className="w-28"
+          className={cn('w-28 max-md:h-11', isAdding && 'max-md:w-24')}
           value={fields.amount}
           onChange={event => change({ amount: event.target.value })}
         />
         <NativeSelect
           aria-label="Store section"
           data-testid={`${idPrefix}-section`}
-          className="min-w-0 flex-1 basis-36 sm:flex-none"
+          className={cn('min-w-0 flex-1 basis-36 max-md:h-11 md:flex-none', isAdding && 'max-md:hidden')}
           value={fields.section}
           onChange={event => change({ section: event.target.value as ItemFields['section'] })}
         >
-          {idPrefix === 'universal-add' && <option value="">Section: automatic</option>}
+          {isAdding && <option value="">Section: automatic</option>}
           {STORE_SECTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
         </NativeSelect>
         {children}

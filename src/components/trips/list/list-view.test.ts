@@ -16,12 +16,12 @@ describe('listSections', () => {
 
   it('groups the rows and leaves out empty sections', () => {
     const trip = { items: [lime, pear, rice], sectionOrder } as Trip
-    expect(keys(trip, same, null)).toEqual([['PRODUCE', ['lime', 'pear'], 1], ['COSTCO', ['rice'], 1]])
-    expect(listSections(trip, same, null).map(s => s.isOtherStore)).toEqual([false, true])
+    expect(keys(trip, same, [])).toEqual([['PRODUCE', ['lime', 'pear'], 1], ['COSTCO', ['rice'], 1]])
+    expect(listSections(trip, same).map(s => s.isOtherStore)).toEqual([false, true])
   })
 
-  it('keeps the edited row in place when its item was changed, moved or removed', () => {
-    const editing = { key: 'lime', item: lime }
+  it('keeps a held row in place when its item was changed, moved or removed', () => {
+    const editing = [{ key: 'lime', item: lime }]
     const moved = { items: [pear, { ...lime, name: 'Zest', section: 'COSTCO', isChecked: true }, rice], sectionOrder } as Trip
     const removed = { items: [pear, rice], sectionOrder } as Trip
     const expected = [['PRODUCE', ['lime', 'pear'], 1], ['COSTCO', ['rice'], 1]]
@@ -30,10 +30,16 @@ describe('listSections', () => {
     expect(listSections(moved, same, editing)[0].rows[0].item.name).toBe('lime')
   })
 
+  it('holds an edited row and one with an open menu', () => {
+    const trip = { items: [], sectionOrder } as unknown as Trip
+    expect(keys(trip, same, [{ key: 'pear', item: pear }, { key: 'lime', item: lime }]))
+      .toEqual([['PRODUCE', ['lime', 'pear'], 1]])
+  })
+
   it('keeps the edited row when a new item gets its stored id', () => {
     const trip = { items: [item('stored', { section: 'PRODUCE' })], sectionOrder } as Trip
     const rowId = (id: string) => (id === 'stored' ? 'new-1' : id)
-    expect(keys(trip, rowId, { key: 'new-1', item: item('new-1') })).toEqual([['OTHER', ['new-1'], 1]])
+    expect(keys(trip, rowId, [{ key: 'new-1', item: item('new-1') }])).toEqual([['OTHER', ['new-1'], 1]])
   })
 })
 

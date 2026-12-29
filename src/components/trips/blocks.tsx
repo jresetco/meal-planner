@@ -8,24 +8,34 @@ import type { ApiFailure } from './data/request'
 import { MessageArea } from './message-area'
 
 /** The frame of a trips page: title, buttons on the right, content, and the message area. */
-export function TripScreen({ title, titleTestId, description, actions, children }: {
+export function TripScreen({ title, titleTestId, description, actions, isCompact = false, notice, children }: {
   title: string
   titleTestId?: string
   description?: ReactNode
   actions?: ReactNode
+  /** On a phone, keep the buttons beside the title and cut a very long title short. */
+  isCompact?: boolean
+  /** Lies over the page, above the message. */
+  notice?: ReactNode
   children: ReactNode
 }) {
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
+    // The room at the bottom of a phone's page is for the message, which lies over it.
+    <div className="mx-auto max-w-3xl space-y-4 max-md:pb-14 md:space-y-6 print:pb-0">
+      <header className={cn('flex flex-wrap items-start justify-between gap-3', isCompact && 'max-md:flex-nowrap')}>
         <div className="min-w-0">
-          <h1 data-testid={titleTestId} className="break-words text-2xl font-bold tracking-tight">{title}</h1>
+          <h1
+            data-testid={titleTestId}
+            className={cn('break-words text-xl font-bold tracking-tight md:text-2xl', isCompact && 'max-md:line-clamp-2')}
+          >
+            {title}
+          </h1>
           {description && <div className="mt-1 text-sm text-muted-foreground">{description}</div>}
         </div>
-        {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+        {actions && <div className={cn('flex flex-wrap gap-2', isCompact && 'max-md:shrink-0')}>{actions}</div>}
       </header>
       {children}
-      <MessageArea />
+      <MessageArea>{notice}</MessageArea>
     </div>
   )
 }

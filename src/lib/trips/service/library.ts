@@ -89,6 +89,12 @@ export function deleteUniversalItem(householdId: string, itemId: string): Promis
     const { count } = await tx.universalItem.deleteMany({ where: { id: itemId, householdId } })
     if (count === 0) return notFound('Universal item')
     await syncUniversalRows(tx, householdId)
+    // The snapshot has to notice. Without an active trip to touch, the deleted row leaves no trace.
+    await tx.mealSettings.upsert({
+      where: { householdId },
+      create: { householdId },
+      update: { updatedAt: new Date() },
+    })
     return ok(null)
   })
 }
