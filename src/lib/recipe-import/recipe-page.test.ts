@@ -1,0 +1,128 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fetchRecipePage, parseRecipeFromHtml } from './recipe-page'
+import { safeFetchText } from './safe-fetch'
+
+vi.mock('./safe-fetch', async (original) => ({ ...(await original<object>()), safeFetchText: vi.fn() }))
+afterEach(() => vi.resetAllMocks())
+
+const PAGE = 'https://cook.example/recipes/toast'
+const ld = (json: string) => `<script type="application/ld+json">${json}</script>`
+const recipe = (extra: object = {}) => ({ '@type': 'Recipe', name: 'Toast', recipeIngredient: ['bread', 'butter'], ...extra })
+const parse = (extra: object) => parseRecipeFromHtml(ld(JSON.stringify(recipe(extra))), PAGE)!
+
+describe('parseRecipeFromHtml', () => {
+  it('reads every field', () => {
+    expect(
+      parse({
+        name: 'Toast &amp; <b>Jam</b>',
+        recipeIngredient: ['1&#189; slices bread', '2 tbsp jam &#x2013; <em>any</em>', ' '],
+        recipeInstructions: [{ '@type': 'HowToStep', text: 'Toast it.' }],
+        recipeYield: ['2', '2 slices'],
+        prepTime: 'PT5M',
+        cookTime: 'PT1H10M',
+        totalTime: 'P0DT75M',
+        description: '<p>Quick.</p>',
+        image: { '@type': 'ImageObject', url: '/img/toast.jpg' },
+        nutrition: { calories: '420 kcal', proteinContent: 12 },
+      }),
+    ).toEqual({
+      name: 'Toast & Jam',
+      ingredients: ['1½ slices bread', '2 tbsp jam – any'],
+      directions: ['Toast it.'],
+      servings: '2 slices',
+      prepTime: '5 min',
+      cookTime: '1 hr 10 min',
+      totalTime: '1 hr 15 min',
+      description: 'Quick.',
+      nutrition: 'Calories: 420 kcal\nProtein: 12 g',
+      imageUrl: 'https://cook.example/img/toast.jpg',
+    })
+  })
+
+  it.each([
+    ['@graph', JSON.stringify({ '@graph': [{ '@type': 'WebPage' }, recipe()] })],
+    ['top-level array', JSON.stringify([recipe()])],
+    ['mainEntity', JSON.stringify({ '@type': 'WebPage', mainEntity: recipe() })],
+    ['type array', JSON.stringify(recipe({ '@type': ['Thing', 'Recipe'] }))],
+    ['comment wrapper', `<!--\n${JSON.stringify(recipe())}\n-->`],
+    ['CDATA wrapper', `<![CDATA[\n${JSON.stringify(recipe())}\n]]>`],
+    ['commented CDATA', `//<![CDATA[\n${JSON.stringify(recipe())}\n//]]>`],
+    ['control characters', '{"@type":"Recipe",\u0001"name":"To\tast","recipeIngredient":["bread","butter"]}'],
+  ])('handles %s', (_label, json) => {
+    expect(parseRecipeFromHtml(ld(json), PAGE)?.ingredients).toEqual(['bread', 'butter'])
+  })
+
+  it('skips an invalid block', () => {
+    const html = ld('{ nope') + ld(JSON.stringify(recipe()))
+    expect(parseRecipeFromHtml(html, PAGE)?.name).toBe('Toast')
+  })
+
+  it('picks the recipe with most ingredients', () => {
+    const html = ld(JSON.stringify([recipe(), recipe({ name: 'Big', recipeIngredient: ['a', 'b', 'c'] })]))
+    expect(parseRecipeFromHtml(html, PAGE)?.name).toBe('Big')
+  })
+
+  it.each([
+    ['string', 'Slice.\nToast.', ['Slice.', 'Toast.']],
+    ['markup string', '<ol><li>Slice.</li><li>Toast.</li></ol>', ['Slice.', 'Toast.']],
+    ['string array', ['Slice.', 'Toast.'], ['Slice.', 'Toast.']],
+    [
+      'sections',
+      [{ '@type': 'HowToSection', name: 'Prep', itemListElement: [{ '@type': 'HowToStep', text: 'Slice.' }] }],
+      ['Prep:', 'Slice.'],
+    ],
+  ])('reads %s instructions', (_label, recipeInstructions, expected) => {
+    expect(parse({ recipeInstructions }).directions).toEqual(expected)
+  })
+
+  it('accepts numeric yields and image arrays', () => {
+    const result = parse({ recipeYield: 4, image: ['../a.jpg', 'b.jpg'] })
+    expect(result.servings).toBe('4')
+    expect(result.imageUrl).toBe('https://cook.example/a.jpg')
+  })
+
+  it('returns null without ingredients', () => {
+    expect(parseRecipeFromHtml(ld(JSON.stringify(recipe({ recipeIngredient: [] }))), PAGE)).toBeNull()
+    expect(parseRecipeFromHtml('<p>hello</p>', PAGE)).toBeNull()
+  })
+
+  it('falls back to microdata', () => {
+    const html = `<div itemscope itemtype="https://schema.org/Recipe"><h1 itemprop="name">Eggs</h1>
+      <ul><li itemprop="recipeIngredient"><span>2</span> eggs</li><li itemprop='ingredients'>salt</li></ul>
+      <meta itemprop="cookTime" content="PT8M"><div itemprop="recipeInstructions"><p>Boil.</p><p>Peel.</p></div></div>`
+    expect(parseRecipeFromHtml(html, PAGE)).toMatchObject({
+      name: 'Eggs',
+      ingredients: ['2 eggs', 'salt'],
+      directions: ['Boil.', 'Peel.'],
+      cookTime: '8 min',
+    })
+  })
+
+  it('stays fast on hostile markup', () => {
+    const started = Date.now()
+    parseRecipeFromHtml('<a '.repeat(100_000) + ' itemprop="ingredients"'.repeat(20_000), PAGE)
+    parseRecipeFromHtml('<li itemprop="ingredients">x'.repeat(3000) + '<script '.repeat(50_000), PAGE)
+    expect(Date.now() - started).toBeLessThan(3000)
+  })
+})
+
+describe('fetchRecipePage', () => {
+  const reply = (body: string, status = 200) =>
+    vi.mocked(safeFetchText).mockResolvedValue({ url: `${PAGE}/final`, status, contentType: 'text/html', body })
+
+  it('returns the recipe and final URL', async () => {
+    reply(ld(JSON.stringify(recipe())))
+    await expect(fetchRecipePage(PAGE)).resolves.toMatchObject({ url: `${PAGE}/final`, recipe: { name: 'Toast' } })
+  })
+
+  it('returns null for a link page without following its links', async () => {
+    reply('<a href="/recipes/toast-full">recipe</a>')
+    await expect(fetchRecipePage(PAGE)).resolves.toBeNull()
+    expect(safeFetchText).toHaveBeenCalledTimes(1)
+  })
+
+  it('throws on an HTTP error', async () => {
+    reply('blocked', 403)
+    await expect(fetchRecipePage(PAGE)).rejects.toThrow('HTTP 403')
+  })
+})
