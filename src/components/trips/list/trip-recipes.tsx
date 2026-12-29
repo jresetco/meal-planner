@@ -23,7 +23,7 @@ export function TripRecipes({ lines, onServings, onRemove, onResolve }: {
   const [isExpanded, setIsExpanded] = useState(false)
   if (lines.length === 0) return null
   return (
-    <ul aria-label="Recipes on this trip" className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+    <ul aria-label="Recipes on this trip" className="flex flex-col gap-1.5 md:flex-row md:flex-wrap md:gap-2">
       {lines.map((line, index) => {
         const name = lineName(line)
         const servings = line.servings ?? lineYield(line)
@@ -33,7 +33,7 @@ export function TripRecipes({ lines, onServings, onRemove, onResolve }: {
             data-testid={`recipe-chip-${index}`}
             className={cn(
               'flex min-h-11 min-w-0 max-w-full items-center gap-2 rounded-lg border bg-card py-1 pl-3 pr-1 text-sm',
-              !isExpanded && index >= COLLAPSED && line.isReady && 'max-sm:hidden'
+              !isExpanded && index >= COLLAPSED && line.isReady && 'max-md:hidden'
             )}
           >
             <span title={name} className="min-w-0 flex-1 truncate">{name}</span>
@@ -46,7 +46,7 @@ export function TripRecipes({ lines, onServings, onRemove, onResolve }: {
                     size="sm"
                     data-testid={`chip-resolve-${index}`}
                     aria-label={`Choose what ${name} is`}
-                    className="shrink-0 print:hidden"
+                    className="shrink-0 max-md:h-11 print:hidden"
                     onClick={() => onResolve(line)}
                   >
                     Choose
@@ -73,7 +73,7 @@ export function TripRecipes({ lines, onServings, onRemove, onResolve }: {
                 data-testid={`chip-remove-${index}`}
                 data-focus-id={`chip-remove-${line.id}`}
                 aria-label={`Remove ${name}`}
-                className="h-9 w-9 shrink-0 text-muted-foreground print:hidden"
+                className="h-11 w-11 shrink-0 md:h-9 md:w-9 text-muted-foreground print:hidden"
                 onClick={() => onRemove(line)}
               >
                 <X className="h-4 w-4" />
@@ -83,7 +83,7 @@ export function TripRecipes({ lines, onServings, onRemove, onResolve }: {
         )
       })}
       {lines.length > COLLAPSED && (
-        <li className="sm:hidden print:hidden">
+        <li className="md:hidden print:hidden">
           <Button
             variant="ghost"
             data-testid="chips-toggle"

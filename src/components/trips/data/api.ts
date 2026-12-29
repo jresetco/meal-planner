@@ -1,6 +1,6 @@
 /** One function per endpoint. All of them resolve to an `ApiResult`; none throws. */
 import { noteAiFailure } from './ai-notice'
-import { request, type ApiResult } from './request'
+import { QUICK, request, type ApiResult } from './request'
 import type {
   ActiveSnapshot, BuildOptions, ItemChange, LineChange, NewItem, NewRecurringItem, NewSimpleMeal, NewTrip,
   NewUniversalItem, RecipeSearchResult, RecurringChange, RecurringItem, SavedMeal, SimpleMealChange, Staple,
@@ -23,7 +23,7 @@ export const tripsApi = {
   list: () => request<TripList>('GET', path('trips')),
   /** Creates the trip under review; an earlier one still under review is replaced. */
   create: (trip: NewTrip) => matching(request('POST', path('trips'), trip)),
-  get: (id: string) => request<Trip>('GET', path('trips', id)),
+  get: (id: string) => request<Trip>('GET', path('trips', id), undefined, QUICK),
   update: (id: string, change: TripChange) => request<Trip>('PATCH', path('trips', id), change),
   finish: (id: string) => request<Trip>('PATCH', path('trips', id), { action: 'finish' }),
   reopen: (id: string) => request<Trip>('PATCH', path('trips', id), { action: 'reopen' }),
@@ -37,25 +37,29 @@ export const tripsApi = {
     matching(request('PATCH', path('trips', id, 'recipes', lineId), change)),
   removeLine: (id: string, lineId: string) => request<Trip>('DELETE', path('trips', id, 'recipes', lineId)),
 
-  addItem: (id: string, item: NewItem) => request<TripItem>('POST', path('trips', id, 'items'), item),
+  addItem: (id: string, item: NewItem) => request<TripItem>('POST', path('trips', id, 'items'), item, QUICK),
   updateItem: (id: string, itemId: string, change: ItemChange) =>
-    request<TripItem>('PATCH', path('trips', id, 'items', itemId), change),
+    request<TripItem>('PATCH', path('trips', id, 'items', itemId), change, QUICK),
   removeItem: (id: string, itemId: string) =>
-    request<{ deleted: boolean }>('DELETE', path('trips', id, 'items', itemId)),
+    request<{ deleted: boolean }>('DELETE', path('trips', id, 'items', itemId), undefined, QUICK),
 
   searchRecipes: (q: string, limit = 8) =>
     request<RecipeSearchResult[]>('GET', path('trips', 'recipe-search') + query({ q, limit: String(limit) })),
   /** For polling: pass the previous answer's `version` as `since`. */
-  active: (since?: string) => request<ActiveSnapshot>('GET', path('trips', 'active') + (since ? query({ since }) : '')),
+  active: (since?: string, signal?: AbortSignal) =>
+    request<ActiveSnapshot>('GET', path('trips', 'active') + (since ? query({ since }) : ''), undefined, { signal }),
 }
 
 export const universalItemsApi = {
-  list: ({ includeBought = false } = {}) =>
-    request<UniversalListItem[]>('GET', path('universal-items') + (includeBought ? query({ includeBought: 'true' }) : '')),
-  create: (item: NewUniversalItem) => request<UniversalListItem>('POST', path('universal-items'), item),
+  list: ({ includeBought = false } = {}, signal?: AbortSignal) =>
+    request<UniversalListItem[]>(
+      'GET', path('universal-items') + (includeBought ? query({ includeBought: 'true' }) : ''), undefined,
+      { ...QUICK, signal }
+    ),
+  create: (item: NewUniversalItem) => request<UniversalListItem>('POST', path('universal-items'), item, QUICK),
   update: (id: string, change: UniversalItemChange) =>
-    request<UniversalListItem>('PATCH', path('universal-items', id), change),
-  remove: (id: string) => request<Done>('DELETE', path('universal-items', id)),
+    request<UniversalListItem>('PATCH', path('universal-items', id), change, QUICK),
+  remove: (id: string) => request<Done>('DELETE', path('universal-items', id), undefined, QUICK),
 }
 
 export const simpleMealsApi = {
@@ -83,10 +87,10 @@ export const recurringApi = {
 
 export const staplesApi = {
   /** Includes removed staples (`isActive: false`); filter them out. */
-  list: () => request<Staple[]>('GET', path('settings', 'staples')),
+  list: () => request<Staple[]>('GET', path('settings', 'staples'), undefined, QUICK),
   /** Adds a staple, or changes the mode of the one of that name. */
   save: (ingredientName: string, mode?: StapleMode) =>
-    request<Staple>('POST', path('settings', 'staples'), { ingredientName, mode }),
+    request<Staple>('POST', path('settings', 'staples'), { ingredientName, mode }, QUICK),
   remove: (ingredientName: string) =>
-    request<Done>('DELETE', path('settings', 'staples') + query({ name: ingredientName })),
+    request<Done>('DELETE', path('settings', 'staples') + query({ name: ingredientName }), undefined, QUICK),
 }

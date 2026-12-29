@@ -128,7 +128,7 @@ function TripReview({ trip, review }: { trip: Trip; review: Review }) {
         <CarriedOver />
       </div>
 
-      <div className="sticky bottom-0 z-10 -mx-2 flex flex-wrap items-center gap-x-4 gap-y-1 border-t bg-gray-50 px-2 py-3">
+      <div data-bottom-bar className="sticky bottom-0 z-10 -mx-2 flex flex-wrap items-center gap-x-4 gap-y-1 border-t bg-gray-50 px-2 py-3">
         <Button
           size="lg"
           data-testid="build-btn"

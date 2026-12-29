@@ -77,3 +77,74 @@ describe('createStore', () => {
     expect(store.getState()).toMatchObject({ data: { a: 1 }, error: { reason: 'network' } })
   })
 })
+
+describe('startSync', () => {
+  const commit = (data: Data, n: number) => set('a', n)(data)
+
+  it('takes over data loaded on the side', async () => {
+    const { store } = await loaded()
+    expect(store.startSync()?.apply({ a: 7, b: 7 })).toBe(true)
+    expect(store.getState()).toMatchObject({ data: { a: 7, b: 7 }, error: null })
+  })
+
+  it('does not begin while a change is being sent', async () => {
+    const { store } = await loaded()
+    const { send, answer } = call<number>()
+    const done = store.mutate({ optimistic: set('a', 1), send, commit })
+    expect(store.startSync()).toBeNull()
+    answer({ ok: true, data: 1 })
+    await done
+    expect(store.startSync()).not.toBeNull()
+  })
+
+  it('drops an answer that a change overtook, also when the change is already done', async () => {
+    const { store } = await loaded()
+    const sync = store.startSync()
+    const { send, answer } = call<number>()
+    const done = store.mutate({ optimistic: set('a', 1), send, commit })
+    expect(sync?.apply({ a: 0, b: 9 })).toBe(false)
+    expect(store.getState().data).toEqual({ a: 1, b: 0 })
+    answer({ ok: true, data: 1 })
+    await done
+    expect(sync?.isCurrent()).toBe(false)
+    expect(sync?.apply({ a: 0, b: 9 })).toBe(false)
+    expect(store.getState().data).toEqual({ a: 1, b: 0 })
+  })
+
+  it('drops an answer that a load overtook', async () => {
+    const { store } = await loaded()
+    const sync = store.startSync()
+    await store.refresh()
+    expect(sync?.apply({ a: 9, b: 9 })).toBe(false)
+  })
+
+  it.each<[string, ApiResult<Data>]>([
+    ['old data', { ok: true, data: { a: 0, b: 0 } }],
+    ['a failure', failure('network')],
+  ])('keeps what it took over when a load that began before ends with %s', async (_, late) => {
+    const { store, load } = await loaded()
+    const slow = call<Data>()
+    load.mockImplementationOnce(slow.send)
+    const loading = store.refresh()
+    await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2))
+    expect(store.startSync()?.apply({ a: 7, b: 7 })).toBe(true)
+    slow.answer(late)
+    expect(await loading).toEqual(late)
+    expect(store.getState()).toMatchObject({ data: { a: 7, b: 7 }, error: null })
+  })
+
+  it('makes way for a load that begins afterwards', async () => {
+    const { store } = await loaded()
+    store.startSync()?.apply({ a: 7, b: 7 })
+    await store.refresh()
+    expect(store.getState().data).toEqual({ a: 0, b: 0 })
+  })
+
+  it('drops an answer that is held back when the next sync begins', async () => {
+    const { store } = await loaded()
+    const held = store.startSync()
+    const next = store.startSync()
+    expect(held?.apply({ a: 1, b: 1 })).toBe(false)
+    expect(next?.apply({ a: 2, b: 2 })).toBe(true)
+  })
+})

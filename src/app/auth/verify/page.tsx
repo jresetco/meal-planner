@@ -61,8 +61,8 @@ function VerifyPageInner() {
   }, [router, searchParams])
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-950 px-4">
-      <div className="w-full max-w-md rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shadow-sm p-6 text-center">
+    <div className="flex min-h-dvh justify-center bg-gray-50 px-4 pt-[calc(3rem+env(safe-area-inset-top))] pb-[calc(1rem+env(safe-area-inset-bottom))] md:min-h-screen md:items-center md:py-0 dark:bg-gray-950">
+      <div className="w-full max-w-md self-start rounded-lg border border-gray-200 bg-white p-5 text-center shadow-sm md:self-auto md:p-6 dark:border-gray-800 dark:bg-gray-900">
         <h1 className="text-2xl font-semibold text-gray-900 dark:text-gray-100 mb-3">
           {status === 'verifying'
             ? 'Verifying…'
@@ -82,7 +82,7 @@ function VerifyPageInner() {
         {status === 'error' && (
           <a
             href="/auth/login"
-            className="mt-4 inline-block text-sm text-blue-600 hover:underline"
+            className="mt-4 inline-block text-sm text-blue-600 hover:underline max-md:py-3 max-md:text-base max-md:underline"
           >
             Request a new link
           </a>

@@ -624,6 +624,14 @@ describe('lists and snapshot', () => {
     expect(await service.getActiveTripSnapshot(HOME, version)).toMatchObject({ changed: true, trip: null })
   })
 
+  it('reports a deleted universal item when no trip is active', async () => {
+    const foil = must(await service.createUniversalItem(HOME, { name: 'Foil' }))
+    must(await service.createUniversalItem(HOME, { name: 'Tape' }))
+    const { version } = await service.getActiveTripSnapshot(HOME)
+    must(await service.deleteUniversalItem(HOME, foil.id))
+    expect(await service.getActiveTripSnapshot(HOME, version)).toMatchObject({ changed: true, trip: null })
+  })
+
   it('is empty for a household without trips', async () => {
     await activeTrip('Beef Chili')
     expect(await service.getActiveTripSnapshot(OTHER)).toMatchObject({ changed: true, trip: null })

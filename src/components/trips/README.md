@@ -42,6 +42,19 @@ const save = (next: StoreSection[]) =>
   mutate({ optimistic: () => next, send: () => sectionOrderApi.save(next), commit: (_, saved) => saved })
 ```
 
+## Changes from other devices (`data/sync.ts`)
+
+`useTripSync(store, id, …)` and `useUniversalSync(store, …)` ask `tripsApi.active(since)` every 4 seconds while the page is visible, at once when it becomes visible again, and less often while the server doesn't answer (`data/poller.ts`).
+
+- An answer is dropped when a change of our own was under way or began meanwhile (`store.startSync()`), and asked for again.
+- A load that a poll's answer overtook is dropped as well.
+- An answer waits while the screen is touched and 300 ms longer, at most 5 seconds (`data/pointer-hold.ts`).
+- When nothing was answered for 10 seconds, `problem` is set (`data/connection.ts`). Item changes and loads are given up after that time (`QUICK` in `data/request.ts`); a failed change loads the data again.
+- `useKeepPlace()` keeps the rows in sight where they are. Rows need `data-place`, which changes when the row itself moves.
+- A row with an open editor or menu is held as it was when that opened: `listSections(trip, rowId, held)`.
+- `useTripSync` returns `hasEnded` when the open trip was finished elsewhere, and `currentTrip`. Show `problem` with `<SyncNotice />` as the `notice` of `TripScreen`.
+- The snapshot's version comes from `updatedAt` values. A change that deletes rows has to touch a row that stays.
+
 ## Endpoints (`data/api.ts`)
 
 `tripsApi` (also `create`, `searchRecipes(q, limit)`, `active(since)`), `universalItemsApi`, `simpleMealsApi`, `sectionOrderApi` (`get`, `save`), `recurringApi` (`list`, `save`, `update`, `remove`), `staplesApi` (`list`, `save(name, mode)`, `remove(name)`).
@@ -90,6 +103,16 @@ showUndo(`${item.name} hidden for this trip.`, () => void updateItem(item.id, { 
 ```
 
 `line.ingredients` ends with the line's `extraItems`. To list those separately, split at `line.ingredients.length - line.extraItems.length` and give the second list `firstIndex` and `removeIdPrefix="extra-remove"`; add the offset to `k` in its handlers. `line.ingredients` is empty while the line isn't ready.
+
+## Phones
+
+Below the `md` breakpoint the app has a bottom navigation (`components/layout/bottom-nav.tsx`, its tabs and the More page's links are in `nav.ts`). Write phone styles as `max-md:` classes, so that wider screens stay as they are.
+
+- `TripScreen isCompact` keeps the buttons beside the title.
+- `<StickyBar>` stays at the top; headings with `STICKY_HEADING` stick below it, whatever its height. Put `BELOW_STICKY` on what scrolls under them.
+- `useIsPhone()` is for what CSS can't switch, such as the item menu's bottom sheet.
+- Fields get 16px text from `globals.css`, so that iOS doesn't zoom. Touch targets are at least 44px high.
+- The page scrolls inside `<main>`, not the window.
 
 ## Helpers
 

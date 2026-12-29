@@ -18,12 +18,13 @@ export interface SectionRows {
 }
 
 /**
- * The rows to buy, by section. The row being edited stays as it was when the
- * edit began, even if a refresh changes, moves or removes its item.
+ * The rows to buy, by section. The held rows, whose editor or menu is open,
+ * stay as they were when it was opened, even if a refresh changes, moves or
+ * removes their items.
  */
-export function listSections(trip: Trip, rowId: (itemId: string) => string, editing: Row | null): SectionRows[] {
-  const items = listItems(trip).filter(item => rowId(item.id) !== editing?.key)
-  const sorted = editing ? sortItems([...items, editing.item], trip.sectionOrder) : items
+export function listSections(trip: Trip, rowId: (itemId: string) => string, held: Row[] = []): SectionRows[] {
+  const items = listItems(trip).filter(item => !held.some(row => row.key === rowId(item.id)))
+  const sorted = held.length > 0 ? sortItems([...items, ...held.map(row => row.item)], trip.sectionOrder) : items
   return trip.sectionOrder.flatMap(section => {
     const rows = sorted.filter(item => item.section === section).map(item => ({ key: rowId(item.id), item }))
     if (rows.length === 0) return []

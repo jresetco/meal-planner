@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { cn } from '@/lib/utils'
 import { AddMeal } from '../add-meal'
 import { AiNotice } from '../ai-notice'
 import { ConfirmDialog } from '../confirm-dialog'
@@ -10,6 +11,7 @@ import { getMessage } from '../data/messages'
 import type { Line, NewItem, Trip, TripItem } from '../data/types'
 import { openLines } from '../review/review-view'
 import { useLineActions } from '../review/use-review'
+import { BELOW_STICKY } from '../sticky-bar'
 import { countLabel, excludedItems, lineName, sectionLabel, stockItems } from '../trip-view'
 import { AddItemBar } from './add-item-bar'
 import { ExcludedItems, ListSections, type RowHandlers } from './list-sections'
@@ -21,6 +23,10 @@ import { TripRecipes } from './trip-recipes'
 import { useNextFocus } from './use-next-focus'
 
 type Tab = 'active' | 'excluded'
+
+/** Tabs across the whole width of a phone. */
+export const TAB_LIST = 'max-md:flex max-md:h-13 print:hidden'
+export const TAB = 'max-md:h-full max-md:flex-1'
 
 /** For what is said late, once the server answered: it must not replace an error or an offer to undo. */
 function showLateMessage(text: string) {
@@ -34,6 +40,8 @@ export function ActiveList({ trip, store }: { trip: Trip; store: ReturnType<type
   const [tab, setTab] = useState<Tab>('active')
   /** The row being edited, as it was when the edit began. */
   const [editing, setEditing] = useState<Row | null>(null)
+  /** The row whose menu is open, as it was when it opened. */
+  const [menuRow, setMenuRow] = useState<Row | null>(null)
   const [removing, setRemoving] = useState<Line | null>(null)
   /** The meal being chosen in the dialog, by line id. */
   const [resolvingId, setResolvingId] = useState<string | null>(null)
@@ -42,7 +50,7 @@ export function ActiveList({ trip, store }: { trip: Trip; store: ReturnType<type
   const lineActions = useLineActions(trip.id, store, { watchSync: hasOpenLines })
   const resolvingIndex = trip.lines.findIndex(line => line.id === resolvingId)
 
-  const sections = listSections(trip, rowId, editing)
+  const sections = listSections(trip, rowId, [editing, menuRow].filter(row => row !== null))
   const rowKeys = sections.flatMap(section => section.rows.map(row => row.key))
   const stock: Row[] = stockItems(trip).map(item => ({ key: rowId(item.id), item }))
   const excluded = excludedItems(trip)
@@ -121,7 +129,9 @@ export function ActiveList({ trip, store }: { trip: Trip; store: ReturnType<type
     actionsFor: row => {
       const { key, item } = row
       return {
-        onEdit: () => setEditing(row),
+        onMenu: isOpen => setMenuRow(isOpen ? row : null),
+        // Someone else may have changed the item since the menu was opened.
+        onEdit: () => setEditing({ key, item: trip.items?.find(({ id }) => rowId(id) === key) ?? item }),
         onMove(section) {
           focusNext(`menu-${key}`)
           void updateItem(key, { section })
@@ -168,13 +178,13 @@ export function ActiveList({ trip, store }: { trip: Trip; store: ReturnType<type
           setTab(value === 'excluded' ? 'excluded' : 'active')
           setEditing(null)
         }}
-        className="space-y-4"
+        className={cn('space-y-4', BELOW_STICKY)}
       >
-        <TabsList className="print:hidden">
-          <TabsTrigger value="active" data-testid="tab-active">Active</TabsTrigger>
-          <TabsTrigger value="excluded" data-testid="tab-excluded">Excluded by pantry ({excluded.length})</TabsTrigger>
+        <TabsList className={TAB_LIST}>
+          <TabsTrigger value="active" data-testid="tab-active" className={TAB}>Active</TabsTrigger>
+          <TabsTrigger value="excluded" data-testid="tab-excluded" className={TAB}>Excluded by pantry ({excluded.length})</TabsTrigger>
         </TabsList>
-        <TabsContent value="active" data-focus-id="list" className="space-y-6">
+        <TabsContent value="active" data-focus-id="list" className="space-y-4 md:space-y-6">
           <StockBlock rows={stock} onAnswer={answerStock} />
           <ListSections sections={sections} sectionOrder={trip.sectionOrder} handlers={handlers} />
           {sections.length === 0 && (

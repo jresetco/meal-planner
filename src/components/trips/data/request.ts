@@ -6,6 +6,8 @@
  * and a plain JSON body, so an unsent one can be stored and sent again.
  */
 
+import { noteAnswer, noteRequest } from './connection'
+
 export type ApiFailure =
   | { ok: false; reason: 'not_found' | 'validation' | 'wrong_status' | 'reopen_refused'; message: string }
   /** `lineIds` are the lines to fix. */
@@ -25,6 +27,8 @@ export type Method = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'
 
 // Matching and building wait for the AI, which can take a while.
 const TIMEOUT_MS = 120_000
+/** For what the server does at once. A phone in a store often holds a dead connection. */
+export const QUICK = { timeoutMs: 10_000 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
 
@@ -50,17 +54,29 @@ export function readFailure(status: number, body: unknown): ApiFailure {
   return { ok: false, reason: 'server', message }
 }
 
-export async function request<T>(method: Method, path: string, body?: unknown): Promise<ApiResult<T>> {
+export async function request<T>(
+  method: Method,
+  path: string,
+  body?: unknown,
+  { signal, timeoutMs = TIMEOUT_MS }: {
+    /** Ends the request early; it then counts as unanswered. Replaces the time limit. */
+    signal?: AbortSignal
+    timeoutMs?: number
+  } = {}
+): Promise<ApiResult<T>> {
+  // The poller, which brings its own signal, does its own counting of lost answers.
+  if (!signal) noteRequest()
   let response: Response
   let text: string
   try {
     response = await fetch(path, {
       method,
       cache: 'no-store',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: signal ?? AbortSignal.timeout(timeoutMs),
       ...(body !== undefined && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     })
     text = await response.text()
+    noteAnswer()
   } catch {
     return { ok: false, reason: 'network', message: "Couldn't reach the server. Check your connection and try again." }
   }

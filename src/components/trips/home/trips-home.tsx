@@ -45,7 +45,7 @@ export function TripsHome() {
     <TripScreen
       title="Trips"
       actions={
-        <Button asChild variant={data?.active || data?.review ? 'outline' : 'default'}>
+        <Button asChild variant={data?.active || data?.review ? 'outline' : 'default'} className="max-md:h-11">
           <Link href="/trips/new" data-testid="new-trip-btn">New trip</Link>
         </Button>
       }
@@ -57,13 +57,13 @@ export function TripsHome() {
 
 function ReviewTripCard({ trip }: { trip: TripListEntry }) {
   return (
-    <Card data-testid="review-trip-card" className="flex flex-wrap items-center justify-between gap-4 p-5">
+    <Card data-testid="review-trip-card" className="flex flex-wrap items-center justify-between gap-4 p-4 md:p-5">
       <div className="min-w-0">
         <h2 className="break-words text-lg font-semibold">{tripName(trip)}</h2>
         <p className="text-sm text-muted-foreground">{formatTripDates(trip)}</p>
         <p className="mt-1 text-sm">Not built yet. Starting a new trip replaces this one.</p>
       </div>
-      <Button asChild>
+      <Button asChild className="max-md:h-12 max-md:w-full max-md:text-base">
         <Link href={`/trips/${trip.id}/review`} data-testid="continue-review-btn">Continue review</Link>
       </Button>
     </Card>

@@ -48,6 +48,7 @@ export function StockBlock({ rows, onAnswer }: {
                 <div className="flex gap-2 print:hidden">
                   <Button
                     variant="outline"
+                    className="max-md:h-11"
                     data-testid={`stock-have-${item.id}`}
                     data-focus-id={`stock-${key}`}
                     aria-label={`Have it: ${item.name}`}
@@ -57,6 +58,7 @@ export function StockBlock({ rows, onAnswer }: {
                   </Button>
                   <Button
                     variant="outline"
+                    className="max-md:h-11"
                     data-testid={`stock-need-${item.id}`}
                     aria-label={`Need it: ${item.name}`}
                     onClick={() => onAnswer(key, item, 'NEED')}
