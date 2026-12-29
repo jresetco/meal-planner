@@ -91,6 +91,20 @@ All these should be stored the same way as ENCRYPTION_KEY:
 - `GOOGLE_CLIENT_SECRET` - OAuth credentials
 - `OPENAI_API_KEY` / `ANTHROPIC_API_KEY` - AI provider keys
 
+## 👥 Sign-in for two people
+
+List both addresses in `ALLOWED_EMAILS`, separated by a comma, and leave `APP_AUTH_EMAIL` unset:
+
+```env
+ALLOWED_EMAILS="first@example.com,second@example.com"
+```
+
+When `APP_AUTH_EMAIL` is set, it wins: only that one address can sign in, and `ALLOWED_EMAILS` is ignored.
+
+Taking an address out of the list ends its sessions at the next request. With no usable list, nobody can sign in or stay signed in, and the server log says so.
+
+If a sign-in email doesn't arrive, check the server log: the sign-in page never says that sending failed.
+
 ## 🔄 Migration Note
 
 If you have existing Paprika passwords stored in plaintext:

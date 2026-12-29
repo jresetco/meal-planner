@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const db = await vi.hoisted(async () => (await import('./service/fake-prisma')).createFakePrisma())
 vi.mock('@/lib/db', () => ({ default: db.client, prisma: db.client }))
 
+import { DEFAULT_USER_ID } from '@/lib/users'
 import * as service from './service'
 import type { Result, TripDetail } from './service'
 import { contentHash, type AiNormalize } from './ingredients'
@@ -448,6 +449,21 @@ describe('list items', () => {
     expect(must(await service.updateItem(HOME, trip.id, row, { isChecked: false }, USER)))
       .toMatchObject({ isChecked: false, checkedByUserId: null })
     expect(db.rows('universalItem', { id: foil.id })[0]).toMatchObject({ boughtAt: null, boughtOnTripId: null })
+  })
+
+  it('names the shoppers who checked items off, except the default user', async () => {
+    db.seed('user', { id: 'ana', email: 'ana.k@example.test', householdId: HOME })
+    db.seed('user', { id: 'ben', email: 'ben@example.test', name: 'Ben', householdId: HOME })
+    db.seed('user', { id: 'idle', email: 'idle@example.test', householdId: HOME })
+    db.seed('user', { id: DEFAULT_USER_ID, name: 'Default User', householdId: HOME })
+    db.seed('user', { id: 'outsider', name: 'Outsider', householdId: OTHER })
+    const trip = await activeTrip('Beef Chili')
+    expect(trip.shoppers).toEqual([])
+    for (const [index, userId] of ['ana', 'ben', DEFAULT_USER_ID, 'outsider'].entries()) {
+      const { id } = must(await service.addItem(HOME, trip.id, { name: `Item ${index}` }))
+      must(await service.updateItem(HOME, trip.id, id, { isChecked: true }, userId))
+    }
+    expect((await detail(trip.id)).shoppers).toEqual([{ id: 'ana', name: 'ana.k' }, { id: 'ben', name: 'Ben' }])
   })
 
   it('turns a manual item into a universal one', async () => {

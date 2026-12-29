@@ -52,6 +52,30 @@ model Household {
   universalItems          UniversalItem[]
 }
 
+/// One sign-in email: a link and a code. Using either one voids both. Kept in the
+/// database, so that every server process sees the same state.
+model SignInChallenge {
+  id            String    @id // Also in the signed link
+  emailKey      String    // Keyed hash of the address; the address itself isn't stored
+  codeHash      String    // Keyed hash of the id and the code
+  codeExpiresAt DateTime
+  codeAttempts  Int       @default(0)
+  usedAt        DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([emailKey, createdAt])
+  @@index([createdAt])
+}
+
+/// How often something happened in one time window, to limit sign-in requests and code attempts.
+model SignInLimit {
+  key       String   @id // Keyed hash of what is limited, the address or IP, and the window
+  count     Int      @default(1)
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
 model PaprikaRecipeCache {
   id          String   @id @default(cuid())
   householdId String

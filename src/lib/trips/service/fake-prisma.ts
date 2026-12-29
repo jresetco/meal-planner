@@ -10,6 +10,7 @@ interface Relation { model: string; many?: boolean; local: string; foreign: stri
 
 const DEFAULTS: Record<string, Row> = {
   household: {},
+  user: { name: null, email: null, householdId: null },
   shoppingTrip: {
     label: null, startDate: null, endDate: null, status: 'REVIEW', pastedText: null, pinToPaprika: false,
     finishedAt: null, recurringItemIds: [], looseItems: null, groceryListId: null,

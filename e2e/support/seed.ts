@@ -56,8 +56,9 @@ export async function seedHousehold(db: Db, householdId = HOUSEHOLD_ID): Promise
   })
 }
 
-/** The user every session belongs to. */
+/** Only the default user, whom a session belongs to until its owner signs in with a link or code. */
 async function seedUser(db: Db): Promise<void> {
+  await db.user.deleteMany({ where: { id: { not: USER_ID } } })
   await db.user.upsert({
     where: { id: USER_ID },
     create: { id: USER_ID, email: 'user@mealplanner.local', name: 'Default User', householdId: HOUSEHOLD_ID },
@@ -81,5 +82,7 @@ export async function resetHousehold(prisma: PrismaClient): Promise<void> {
     await tx.$executeRaw`DELETE FROM "Household" WHERE id = ${HOUSEHOLD_ID}`
     await seedHousehold(tx)
     await seedUser(tx)
-  }, { timeout: 15_000 })
+    await tx.signInChallenge.deleteMany()
+    await tx.signInLimit.deleteMany()
+  },{ timeout: 15_000 })
 }

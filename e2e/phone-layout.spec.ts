@@ -2,6 +2,8 @@ import type { Page } from '@playwright/test'
 import { buildTrip, finishTrip, item, itemById, items } from './pages/data'
 import { box, capture, expect, PHONE, scrollTo, test } from './pages/phone'
 import { checkbox, expectNoSidewaysScroll, openList, row } from './pages/screens'
+import { requestEmail } from './pages/sign-in'
+import { SHOPPER } from './support/env'
 import { MEAL_PLAN } from './support/seed-data'
 
 test.use(PHONE)
@@ -164,15 +166,35 @@ test('the add bar and the section heading stay at the top without overlapping', 
   await expect(page.getByText(/^Birthday candles added to/)).toBeVisible()
 })
 
-test('fields are too big for iOS to zoom, and controls big enough for a thumb', async ({ page, request, signedOutPage }, info) => {
-  await signedOutPage.setViewportSize({ width: 390, height: 844 })
-  await signedOutPage.goto('/auth/login')
-  await expect(signedOutPage.getByLabel('Email address')).toBeVisible()
-  expect(await smallFields(signedOutPage)).toEqual([])
-  expect((await box(signedOutPage.getByRole('button', { name: 'Send magic link' }))).height).toBeGreaterThanOrEqual(44)
-  await expect(signedOutPage.locator('meta[name=viewport]')).toHaveAttribute('content', /viewport-fit=cover/)
-  await capture(signedOutPage, info, 'sign-in')
+test('the sign-in pages are laid out for a phone, with the code field near the top', async ({ signedOutPage: page, mail }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const expectPhoneLayout = async (name: string) => {
+    expect(await smallFields(page), name).toEqual([])
+    for (const button of await page.getByRole('button').all()) {
+      expect((await box(button)).height, name).toBeGreaterThanOrEqual(44)
+    }
+    // The keyboard covers a little less than the lower half.
+    for (const control of await page.locator('input, button').all()) {
+      const { y, height } = await box(control)
+      expect(y + height, name).toBeLessThan(480)
+    }
+    await expectNoSidewaysScroll(page)
+    await capture(page, info, name)
+  }
+  await page.goto('/auth/login')
+  await expect(page.getByLabel('Email address')).toBeVisible()
+  await expect(page.locator('meta[name=viewport]')).toHaveAttribute('content', /viewport-fit=cover/)
+  await expectPhoneLayout('sign-in')
 
+  const { link } = await requestEmail(page, mail, SHOPPER)
+  await expectPhoneLayout('sign-in-code')
+
+  await page.goto(link)
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible()
+  await expectPhoneLayout('sign-in-link')
+})
+
+test('fields are too big for iOS to zoom, and controls big enough for a thumb', async ({ page, request }, info) => {
   await finishTrip(request, await buildTrip(request, 'Turkey Taco Skillet'))
   const tripId = await buildTrip(request, WEEK)
   await request.post('/api/universal-items', { data: { name: 'AA batteries', quantity: 4 } })

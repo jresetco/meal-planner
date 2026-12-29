@@ -2,15 +2,12 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { verifyMagicLinkToken } from '@/lib/magic-link'
 import {
-  createSessionToken,
-  SESSION_COOKIE_MAX_AGE,
-  AUTH_COOKIE_NAME,
-} from '@/lib/session-token'
-import {
   checkAuthSecretConfigured,
   checkEmailAllowed,
 } from '@/lib/auth'
 import { logValidationFailure } from '@/lib/logger'
+import { claimChallenge } from '@/lib/sign-in/challenge'
+import { signedInResponse } from '@/lib/sign-in/session'
 
 const VerifySchema = z.object({
   token: z.string().min(1).max(4096),
@@ -67,22 +64,16 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const sessionToken = await createSessionToken(payload.email)
+    // Links sent before there were codes have no `cid`. They still work until they
+    // expire, 30 minutes after they were sent; no new ones are made.
+    if (payload.cid !== undefined && !(await claimChallenge(payload.cid))) {
+      return NextResponse.json(
+        { success: false, error: 'This link or its code was already used. Request a new one.' },
+        { status: 401 },
+      )
+    }
 
-    const response = NextResponse.json({
-      success: true,
-      redirectTo: payload.from || '/',
-    })
-
-    response.cookies.set(AUTH_COOKIE_NAME, sessionToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/',
-      maxAge: SESSION_COOKIE_MAX_AGE,
-    })
-
-    return response
+    return await signedInResponse(payload.email, payload.from)
   } catch (error) {
     console.error(
       'auth-verify: internal error',

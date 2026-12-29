@@ -2,6 +2,8 @@ import crypto from 'crypto'
 
 type MagicLinkPayload = {
   email: string
+  /** The `SignInChallenge` that makes the link single-use. Missing in links sent before there were codes. */
+  cid?: string
   from?: string
   exp: number
 }
@@ -19,7 +21,8 @@ const decodeBase64Url = (input: string) => {
   return Buffer.from(normalized, 'base64')
 }
 
-const getSigningSecret = (): string => {
+/** Signs the links and keys the hashes of the codes. */
+export const getSigningSecret = (): string => {
   const linkSecret = process.env.APP_AUTH_LINK_SECRET
   const authSecret = process.env.APP_AUTH_SECRET
   if (linkSecret) return linkSecret

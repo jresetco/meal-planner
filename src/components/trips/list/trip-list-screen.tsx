@@ -15,13 +15,17 @@ import { excludedItems, formatTripDates, stockItems, tripName } from '../trip-vi
 import { useKeepPlace } from '../use-keep-place'
 import { ActiveList, TAB, TAB_LIST } from './active-list'
 import { ExcludedItems, ListSections } from './list-sections'
-import { listSections, type Row } from './list-view'
+import { checkedByOther, listSections, type Row } from './list-view'
 import { StockBlock } from './stock-block'
 import { TripProgress } from './trip-progress'
 import { TripRecipes } from './trip-recipes'
 
 /** `/trips/[id]`: the grocery list of the active trip, or of a finished one to look at. */
-export function TripListScreen({ id }: { id: string }) {
+export function TripListScreen({ id, viewerId }: {
+  id: string
+  /** The signed-in person's user id. */
+  viewerId: string
+}) {
   const router = useRouter()
   const store = useTrip(id)
   const { trip, error, saving, refresh, finish } = store
@@ -59,6 +63,7 @@ export function TripListScreen({ id }: { id: string }) {
       <FinishedTrip
         trip={trip}
         reopen={store.reopen}
+        viewerId={viewerId}
         note={hasEnded && <EndedElsewhere currentTrip={currentTrip} />}
         notice={<SyncNotice problem={problem} />}
       />
@@ -94,7 +99,7 @@ export function TripListScreen({ id }: { id: string }) {
       }
       notice={<SyncNotice problem={problem} />}
     >
-      <ActiveList trip={trip} store={store} />
+      <ActiveList trip={trip} store={store} viewerId={viewerId} />
       <FinishTripDialog
         open={isAskingFinish}
         tripName={tripName(trip)}
@@ -137,9 +142,10 @@ function EndedElsewhere({ currentTrip }: {
   )
 }
 
-function FinishedTrip({ trip, reopen, note, notice }: {
+function FinishedTrip({ trip, reopen, viewerId, note, notice }: {
   trip: Trip
   reopen: ReturnType<typeof useTrip>['reopen']
+  viewerId: string
   /** Takes the place of the usual words about a finished trip. */
   note: ReactNode
   notice: ReactNode
@@ -193,7 +199,11 @@ function FinishedTrip({ trip, reopen, note, notice }: {
         </TabsList>
         <TabsContent value="list" className="space-y-4 md:space-y-6">
           <StockBlock rows={stock} />
-          <ListSections sections={sections} sectionOrder={trip.sectionOrder} />
+          <ListSections
+            sections={sections}
+            sectionOrder={trip.sectionOrder}
+            checkedBy={item => checkedByOther(trip, item, viewerId)}
+          />
           {sections.length === 0 && <Card className="px-5 py-8 text-center text-sm text-muted-foreground">Nothing was on this list.</Card>}
         </TabsContent>
         <TabsContent value="excluded"><ExcludedItems items={excluded} /></TabsContent>
