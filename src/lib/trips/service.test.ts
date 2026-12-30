@@ -318,11 +318,10 @@ describe('ingredient cache', () => {
     })
     expect(names(await change({ servings: 2 }))).toEqual(['wild salmon fillets'])
 
-    // A changed recipe is normalized again, once. The bought item stays as no longer needed.
+    // A changed recipe is normalized again, once. Another name for the same food finds the bought item.
     db.set('recipe', id, { ingredients: [{ name: '3 salmon fillets' }] })
     const after = await change({ servings: 4 })
-    expect(names(after)).toEqual(['salmon', 'wild salmon fillets'])
-    expect(itemNamed(after, 'wild salmon fillets').noLongerNeeded).toBe(true)
+    expect(after.items).toMatchObject([{ id: row.id, name: 'salmon', isChecked: true, noLongerNeeded: false }])
     await change({ servings: 2 })
     expect(aiNormalize).toHaveBeenCalledTimes(1)
   })
@@ -386,10 +385,15 @@ describe('rebuild', () => {
     })
 
     it('marks an amount-edited item until the amount is edited again', async () => {
-      const { update, serve } = await setup({ quantity: 5 })
-      expect(await serve(4)).toMatchObject({ quantity: 5, derivedQuantity: 2, needsMore: true })
+      const { update, serve } = await setup({ quantity: 1.5 })
+      expect(await serve(4)).toMatchObject({ quantity: 1.5, derivedQuantity: 2, needsMore: true })
       expect(await update({ quantity: 6 })).toMatchObject({ quantity: 6, needsMore: false, userEditedQuantity: true })
       expect(await serve(4)).toMatchObject({ quantity: 6, needsMore: false })
+    })
+
+    it('does not mark an item whose edited amount is enough', async () => {
+      const { serve } = await setup({ quantity: 5 })
+      expect(await serve(4)).toMatchObject({ quantity: 5, derivedQuantity: 2, needsMore: false })
     })
 
     it('marks an item the user has, until a new stock decision', async () => {
@@ -500,6 +504,121 @@ describe('list items', () => {
     const trip = await activeTrip('Beef Chili')
     expect(await service.addItem(HOME, trip.id, { name: '  ' })).toMatchObject({ reason: 'validation' })
     expect(await service.updateItem(HOME, trip.id, trip.items![0].id, { quantity: -1 }, USER)).toMatchObject({ reason: 'validation' })
+  })
+})
+
+describe('changes sent again or late', () => {
+  const MINUTE = 60_000
+  const late = (id: string, ageMs: number, seen?: service.SeenItem) => ({ id, ageMs, isLate: true, seen })
+
+  it('adds an item once, however often it is sent', async () => {
+    const trip = await activeTrip('Beef Chili')
+    const first = must(await service.addItem(HOME, trip.id, { name: 'Candles' }, { id: 'change-1' }))
+    const again = must(await service.addItem(HOME, trip.id, { name: 'Candles' }, late('change-1', MINUTE)))
+    expect(again.id).toBe(first.id)
+    // Another item of the same name is a change of its own.
+    must(await service.addItem(HOME, trip.id, { name: 'Candles' }, { id: 'change-2' }))
+    expect(db.rows('groceryItem', { name: 'Candles' })).toHaveLength(2)
+  })
+
+  it('recognizes a saved change after the trip was finished, and refuses a new one', async () => {
+    const trip = await activeTrip('Beef Chili')
+    const added = must(await service.addItem(HOME, trip.id, { name: 'Candles' }, { id: 'change-1' }))
+    must(await service.finishTrip(HOME, trip.id))
+    expect(must(await service.addItem(HOME, trip.id, { name: 'Candles' }, late('change-1', MINUTE))).id).toBe(added.id)
+    expect(await service.addItem(HOME, trip.id, { name: 'Foil' }, late('change-2', MINUTE))).toMatchObject({ reason: 'wrong_status' })
+  })
+
+  it('does not repeat a check-off that was undone since', async () => {
+    const trip = await activeTrip('Beef Chili')
+    const onion = itemNamed(trip, 'onion').id
+    must(await service.updateItem(HOME, trip.id, onion, { isChecked: true }, USER, { id: 'change-1' }))
+    must(await service.updateItem(HOME, trip.id, onion, { isChecked: false }, 'user-2'))
+    expect(must(await service.updateItem(HOME, trip.id, onion, { isChecked: true }, USER, late('change-1', 0))).isChecked).toBe(false)
+  })
+
+  it('lets the last check or uncheck win, whichever arrives last', async () => {
+    const trip = await activeTrip('Beef Chili')
+    const [onion, beef] = [itemNamed(trip, 'onion').id, itemNamed(trip, 'ground beef').id]
+    const check = (id: string, isChecked: boolean, sent?: service.SentChange) =>
+      service.updateItem(HOME, trip.id, id, { isChecked }, USER, sent)
+
+    // The other shopper checked it after this one had unchecked it offline.
+    must(await check(onion, true))
+    expect(must(await check(onion, false, late('change-1', MINUTE))).isChecked).toBe(true)
+    // Checked long ago, unchecked offline a minute ago.
+    must(await check(beef, true, late('change-2', 10 * MINUTE)))
+    expect(must(await check(beef, false, late('change-3', MINUTE))).isChecked).toBe(false)
+    // An older one that arrives even later changes nothing.
+    expect(must(await check(beef, true, late('change-4', 5 * MINUTE)))).toMatchObject({ isChecked: false, checkedByUserId: null })
+  })
+
+  it('takes the checks of one device in the order they arrive, however long each was on its way', async () => {
+    const trip = await activeTrip('Beef Chili')
+    const onion = itemNamed(trip, 'onion').id
+    const check = (isChecked: boolean, id: string, ageMs: number, device: string) =>
+      service.updateItem(HOME, trip.id, onion, { isChecked }, USER, { id, ageMs, device })
+    must(await check(true, 'change-1', 0, 'phone-one'))
+    expect(must(await check(false, 'change-2', MINUTE, 'phone-one'))).toMatchObject({ isChecked: false, checkChangedOn: 'phone-one' })
+    // From another device the older one is left out.
+    must(await check(true, 'change-3', 0, 'phone-one'))
+    expect(must(await check(false, 'change-4', MINUTE, 'phone-two')).isChecked).toBe(true)
+  })
+
+  it('stores an added item under the id of the change', async () => {
+    const trip = await activeTrip('Beef Chili')
+    expect(must(await service.addItem(HOME, trip.id, { name: 'Candles' }, { id: 'change-1' })).id).toBe('change-1')
+    expect(must(await service.updateItem(HOME, trip.id, 'change-1', { quantity: 2 }, USER, late('change-2', MINUTE))).quantity).toBe(2)
+  })
+
+  it('does not mark a universal item as bought by an overtaken check-off', async () => {
+    const foil = must(await service.createUniversalItem(HOME, { name: 'Foil' }))
+    const trip = await activeTrip('Beef Chili')
+    const row = itemNamed(trip, 'Foil').id
+    must(await service.updateUniversalItem(HOME, foil.id, { isBought: true }))
+    must(await service.updateUniversalItem(HOME, foil.id, { isBought: false }))
+    must(await service.updateItem(HOME, trip.id, row, { isChecked: true }, USER, late('change-1', MINUTE)))
+    expect(db.rows('universalItem', { id: foil.id })[0].boughtAt).toBeNull()
+  })
+
+  it('refuses a late change to an item that was deleted or hidden, but not a prompt one', async () => {
+    const trip = await activeTrip('Beef Chili')
+    const manual = must(await service.addItem(HOME, trip.id, { name: 'Candles' })).id
+    const onion = itemNamed(trip, 'onion').id
+    must(await service.removeItem(HOME, trip.id, manual))
+    must(await service.updateItem(HOME, trip.id, onion, { isHidden: true }, 'user-2'))
+    expect(await service.updateItem(HOME, trip.id, manual, { quantity: 2 }, USER, late('change-1', MINUTE)))
+      .toMatchObject({ reason: 'not_found' })
+    expect(await service.updateItem(HOME, trip.id, onion, { quantity: 2 }, USER, late('change-2', MINUTE)))
+      .toMatchObject({ reason: 'not_found' })
+    expect(db.rows('groceryItem', { id: onion })[0].quantity).toBe(1)
+    must(await service.updateItem(HOME, trip.id, onion, { quantity: 2 }, USER, { id: 'change-3' }))
+    must(await service.updateItem(HOME, trip.id, onion, { isHidden: false }, USER, late('change-4', MINUTE)))
+  })
+
+  it('keeps the other shopper\'s edit of the same field, and takes edits of different fields', async () => {
+    const trip = await activeTrip('Beef Chili')
+    const beef = itemNamed(trip, 'ground beef').id
+    const edit = (change: service.ItemInput, sent?: service.SentChange) =>
+      service.updateItem(HOME, trip.id, beef, change, USER, sent)
+    const seen = { quantity: 1, unit: 'lb' }
+    must(await edit({ quantity: 3, unit: 'lb' }))
+
+    expect(await edit({ quantity: 2, unit: 'lb' }, late('change-1', MINUTE, seen))).toMatchObject({ reason: 'changed_elsewhere' })
+    expect(db.rows('groceryItem', { id: beef })[0].quantity).toBe(3)
+    // Both wanted the same.
+    must(await edit({ quantity: 3, unit: 'lb' }, late('change-2', MINUTE, seen)))
+    must(await edit({ name: 'Minced beef' }, late('change-3', MINUTE, { name: 'ground beef' })))
+    // Edited twice while offline: the second one saw the first, as it was typed.
+    must(await edit({ quantity: 4, unit: 'Pounds' }, late('change-4', MINUTE, { quantity: 3, unit: 'lb' })))
+    must(await edit({ quantity: 5, unit: 'lb' }, late('change-5', MINUTE, { quantity: 4, unit: 'Pounds' })))
+    expect(db.rows('groceryItem', { id: beef })[0]).toMatchObject({ name: 'Minced beef', quantity: 5 })
+  })
+
+  it('keeps change ids of households apart', async () => {
+    const trip = await activeTrip('Beef Chili')
+    must(await service.addItem(HOME, trip.id, { name: 'Candles' }, { id: 'change-1' }))
+    expect(await service.addItem(OTHER, trip.id, { name: 'Candles' }, { id: 'change-1' })).toMatchObject({ reason: 'not_found' })
   })
 })
 

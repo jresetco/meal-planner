@@ -7,12 +7,13 @@ import { LogOut, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { NAV_ICONS } from './icons'
 import { isCurrentPage, PLANNER_NAV, TRIP_NAV, type NavItem } from './nav'
+import { SignOutDialog } from './sign-out-dialog'
 import { useSignOut } from './use-sign-out'
 
 /** The navigation from the `md` width up. Phones have `BottomNav`. */
 export function Sidebar() {
   const pathname = usePathname()
-  const signOut = useSignOut()
+  const { signOut, dialog } = useSignOut()
 
   const link = (item: NavItem) => {
     const isActive = isCurrentPage(pathname, item.href)
@@ -60,6 +61,7 @@ export function Sidebar() {
           <LogOut className="h-5 w-5" />
           Sign Out
         </Button>
+        <SignOutDialog {...dialog} />
       </div>
     </div>
   )

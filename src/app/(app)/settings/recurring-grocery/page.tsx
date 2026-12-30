@@ -15,7 +15,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { ArrowLeft, Trash2, Repeat } from 'lucide-react'
+import { ArrowLeft, Trash2 } from 'lucide-react'
+import { RecurringIcon } from '@/components/household-icons'
 import { STORE_SECTION_LABELS } from '@/types'
 import type { StoreSection } from '@/types'
 import { ErrorBlock, MessageArea, slug } from '@/components/trips'
@@ -92,7 +93,7 @@ export default function RecurringGroceryPage() {
         </Button>
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
-            <Repeat className="h-6 w-6 text-emerald-600" />
+            <RecurringIcon className="h-6 w-6 text-emerald-600" />
             Recurring Grocery Items
           </h1>
           <p className="text-muted-foreground text-sm">

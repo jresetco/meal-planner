@@ -29,15 +29,55 @@ export async function openList(page: Page, tripId: string): Promise<void> {
 export const row = (page: Page, id: string): Locator => page.getByTestId(`item-${id}`)
 export const checkbox = (page: Page, id: string): Locator => page.getByTestId(`item-check-${id}`)
 
-/** Open an item's menu and use one of its entries. */
-export async function itemMenu(page: Page, id: string, entry: 'edit' | 'keep' | 'hide' | 'hide-always'): Promise<void> {
-  await page.getByTestId(`item-menu-${id}`).click()
+/** Whether the page is wide enough for a row's actions to be icons in the row. */
+const hasRowIcons = (page: Page) => page.viewportSize()!.width >= 1024
+
+/** Use one of an item's actions: its icon, or on a narrower page the entry of its menu. */
+export async function itemMenu(
+  page: Page, id: string, entry: 'merge' | 'edit' | 'keep' | 'hide' | 'hide-always' | 'recurring'
+): Promise<void> {
+  if (!hasRowIcons(page)) await page.getByTestId(`item-menu-${id}`).click()
   await page.getByTestId(`item-${entry}-${id}`).click()
 }
 
 export async function moveItem(page: Page, id: string, section: string): Promise<void> {
-  await page.getByTestId(`item-menu-${id}`).click()
-  await page.getByTestId(`item-move-${id}`).selectOption(section)
+  if (hasRowIcons(page)) {
+    await page.getByTestId(`item-move-${id}`).click()
+    await page.getByTestId(`move-to-${section}`).click()
+  } else {
+    await page.getByTestId(`item-menu-${id}`).click()
+    await page.getByTestId(`item-move-${id}`).selectOption(section)
+  }
+}
+
+/** What has the focus after an action on an item: the Tab stop of its icons, or its menu button. */
+export const actionsButton = (page: Page, id: string): Locator => row(page, id).locator('[data-focus-id^="menu-"]')
+
+/** Unfold the trip's recipes. */
+export async function openRecipes(page: Page): Promise<void> {
+  await page.getByTestId('recipes-toggle').click()
+  await expect(page.getByTestId('recipes-toggle')).toHaveAttribute('aria-expanded', 'true')
+}
+
+/** Open the panel that adds items and meals, if it isn't open, and choose which of the two. */
+export async function openAddPanel(page: Page, kind: 'item' | 'meal'): Promise<void> {
+  const opener = page.getByTestId('add-open-btn')
+  if ((await opener.getAttribute('aria-expanded')) === 'false') await opener.click()
+  await page.getByTestId(`add-kind-${kind}`).click()
+}
+
+export async function addItem(page: Page, name: string, amount = ''): Promise<void> {
+  await openAddPanel(page, 'item')
+  await page.getByTestId('add-item-name').fill(name)
+  await page.getByTestId('add-item-qty').fill(amount)
+  await page.getByTestId('add-item-btn').click()
+}
+
+export async function addMeal(page: Page, text: string): Promise<void> {
+  await openAddPanel(page, 'meal')
+  await page.getByTestId('add-meal-input').fill(text)
+  await page.getByTestId('add-meal-btn').click()
+  await expect(page.getByTestId('add-meal-input')).toHaveValue('')
 }
 
 /** The ids of the item rows in the order they are on the page. */

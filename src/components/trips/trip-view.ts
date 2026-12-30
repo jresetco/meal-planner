@@ -1,6 +1,7 @@
 /** How trip data is read for display. Pure functions, shared by the screens. */
 import { STORE_SECTIONS } from '@/lib/constants'
 import type { Line, StoreSection, Trip, TripItem } from './data/types'
+import { foldMerged } from './merged-items'
 
 /** A name as part of a test id: "Black pepper" is "black-pepper". */
 export const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
@@ -42,14 +43,15 @@ export const lineYield = (line: Line): number | null =>
 
 export function lineStatus(line: Line): { label: string; tone: 'ok' | 'info' | 'warn' } {
   if (line.status === 'MATCHED') {
-    return line.kind === 'SIMPLE_MEAL' ? { label: 'Simple meal', tone: 'info' } : { label: 'Matched', tone: 'ok' }
+    return line.kind === 'SIMPLE_MEAL' ? { label: 'Manual entry', tone: 'info' } : { label: 'Matched', tone: 'ok' }
   }
   return line.status === 'NEEDS_PICK' ? { label: 'Pick one', tone: 'warn' } : { label: 'Unmatched', tone: 'warn' }
 }
 
 // ───────────────────────── List items ─────────────────────────
 
-const visible = (trip: Trip) => (trip.items ?? []).filter(item => !item.isHidden)
+/** Items merged by hand count as one. */
+const visible = (trip: Trip) => foldMerged(trip.items ?? []).filter(item => !item.isHidden)
 
 /**
  * The rows to buy, in display order. An unchecked item that nothing needs any

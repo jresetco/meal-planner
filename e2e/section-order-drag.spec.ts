@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import type { PrismaClient } from '@prisma/client'
-import { box, capture, expect, PHONE, scrollTo, scrollTop, test } from './pages/phone'
+import { box, capture, expect, finger, PHONE, scrollTo, scrollTop, test } from './pages/phone'
 
 test.use(PHONE)
 
@@ -22,23 +22,6 @@ const moved = (order: string[], from: number, to: number) => {
 const middle = async (page: Page, part: 'row' | 'drag', section: string) => {
   const { x, y, width, height } = await box(page.getByTestId(`section-${part}-${section}`))
   return { x: x + width / 2, y: y + height / 2 }
-}
-
-/** A finger, as the browser itself sees it: `touch-action` and scrolling apply. */
-async function finger(page: Page) {
-  const client = await page.context().newCDPSession(page)
-  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', point?: { x: number; y: number }) =>
-    client.send('Input.dispatchTouchEvent', { type, touchPoints: point ? [point] : [] })
-  return {
-    down: (point: { x: number; y: number }) => send('touchStart', point),
-    async move(from: { x: number; y: number }, to: { x: number; y: number }) {
-      for (let step = 1; step <= 10; step++) {
-        await send('touchMove', { x: from.x + ((to.x - from.x) * step) / 10, y: from.y + ((to.y - from.y) * step) / 10 })
-      }
-    },
-    up: () => send('touchEnd'),
-    cancel: () => send('touchCancel'),
-  }
 }
 
 test('a section is dragged with a finger, and the page does not scroll with it', async ({ page, db }, info) => {

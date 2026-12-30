@@ -1,63 +1,69 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import type { ComponentType } from 'react'
 import * as Popup from '@radix-ui/react-dialog'
 import { MoreHorizontal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import type { StoreSection, TripItem } from '../data/types'
+import {
+  EditItemIcon, HideItemIcon, KeepIcon, MergeIcon, MoveItemIcon, PantryIcon, RecurringIcon,
+} from '../icons'
 import { sectionLabel } from '../trip-view'
-import { useIsPhone } from '../use-is-phone'
+import { useHasRowIcons, useIsPhone } from '../use-is-phone'
+import { ACTION_LABELS, MOVE_NOTE, type ActionName, type ItemActions } from './item-actions'
+import { ItemToolbar } from './item-toolbar'
+import { useHeldMenu } from './use-held-menu'
 
-export interface ItemActions {
-  /** The menu was opened or closed. While it is open, the row must not change or leave. */
-  onMenu: (isOpen: boolean) => void
-  onEdit: () => void
-  onMove: (section: StoreSection) => void
-  onKeep: () => void
-  onHide: () => void
-  onAlwaysHide: () => void
+export type { ItemActions } from './item-actions'
+
+interface ItemMenuProps {
+  focusId: string
+  item: TripItem
+  sections: StoreSection[]
+  actions: ItemActions
+}
+
+/** What else can be done with an item: icons in the row on a wide screen, else a "..." menu. */
+export function ItemMenu(props: ItemMenuProps) {
+  return useHasRowIcons() ? <ItemToolbar {...props} /> : <MoreMenu {...props} />
 }
 
 const ENTRY =
   'flex min-h-12 w-full items-center rounded-md px-3 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:min-h-9 md:text-sm'
 
+const EntryIcon = ({ Icon }: { Icon: ComponentType<{ className?: string }> }) =>
+  <Icon className="mr-3 h-5 w-5 shrink-0 text-muted-foreground md:mr-2 md:h-4 md:w-4" />
+
 /**
- * What else can be done with an item. A dialog rather than a menu, because it
- * holds a select: a small one beside the row, or on a phone a sheet at the
- * bottom of the screen. Escape closes it and returns the focus.
+ * A dialog rather than a menu, because it holds a select: a small one beside the
+ * row, or on a phone a sheet at the bottom of the screen. Escape closes it and
+ * returns the focus.
  */
-export function ItemMenu({ focusId, item, sections, actions }: {
-  focusId: string
-  item: TripItem
-  sections: StoreSection[]
-  actions: ItemActions
-}) {
+function MoreMenu({ focusId, item, sections, actions }: ItemMenuProps) {
   const isPhone = useIsPhone()
-  const [isOpen, setOpenState] = useState(false)
-  const setIsOpen = (next: boolean) => {
-    setOpenState(next)
-    actions.onMenu(next)
-  }
-  // Every action but "keep" decides itself where the focus goes.
-  const isFocusSet = useRef(false)
-  const run = (action: () => void, { setsFocus = true } = {}) => {
-    isFocusSet.current = setsFocus
-    setIsOpen(false)
-    action()
-  }
-  const onCloseAutoFocus = (event: Event) => {
-    if (isFocusSet.current) event.preventDefault()
-  }
+  const { isOpen, setIsOpen, run, onCloseAutoFocus } = useHeldMenu(actions.onMenu)
+
+  const entry = (
+    name: ActionName, Icon: ComponentType<{ className?: string }>, action: () => void, options?: { setsFocus: boolean }
+  ) => (
+    <button
+      type="button"
+      data-testid={`item-${name}-${item.id}`}
+      className={ENTRY}
+      onClick={() => run(action, options)}
+    >
+      <EntryIcon Icon={Icon} />{ACTION_LABELS[name]}
+    </button>
+  )
 
   const entries = (
     <>
-      <button type="button" data-testid={`item-edit-${item.id}`} className={ENTRY} onClick={() => run(actions.onEdit)}>
-        Edit name or amount
-      </button>
+      {actions.onMerge && entry('merge', MergeIcon, actions.onMerge)}
+      {entry('edit', EditItemIcon, actions.onEdit)}
       <div className="px-3 py-2">
         <label className="block md:text-sm">
-          Move to section
+          <span className="flex items-center"><EntryIcon Icon={MoveItemIcon} />{ACTION_LABELS.move}</span>
           <select
             data-testid={`item-move-${item.id}`}
             value={item.section}
@@ -70,30 +76,21 @@ export function ItemMenu({ focusId, item, sections, actions }: {
             {sections.map(section => <option key={section} value={section}>{sectionLabel(section)}</option>)}
           </select>
         </label>
-        <p className="mt-1 text-xs text-muted-foreground">Remembered for next time.</p>
+        <p className="mt-1 text-xs text-muted-foreground">{MOVE_NOTE}</p>
       </div>
-      {item.origin === 'MANUAL' && (
-        <button
-          type="button"
-          data-testid={`item-keep-${item.id}`}
-          className={ENTRY}
-          onClick={() => run(actions.onKeep, { setsFocus: false })}
-        >
-          Keep until bought
-        </button>
-      )}
-      <button type="button" data-testid={`item-hide-${item.id}`} className={ENTRY} onClick={() => run(actions.onHide)}>
-        Hide from this trip
-      </button>
+      {item.origin === 'MANUAL' && entry('keep', KeepIcon, actions.onKeep, { setsFocus: false })}
+      {entry('hide', HideItemIcon, actions.onHide)}
       {item.origin !== 'UNIVERSAL' && (
-        <button
-          type="button"
-          data-testid={`item-hide-always-${item.id}`}
-          className={ENTRY}
-          onClick={() => run(actions.onAlwaysHide)}
-        >
-          Always hide (add to pantry staples)
-        </button>
+        <>
+          {entry('hide-always', PantryIcon, actions.onAlwaysHide)}
+          {actions.isRecurring ? (
+            <p data-testid={`item-is-recurring-${item.id}`} className={cn(ENTRY, 'text-muted-foreground hover:bg-transparent')}>
+              <EntryIcon Icon={RecurringIcon} />Already a recurring buy
+            </p>
+          ) : (
+            entry('recurring', RecurringIcon, actions.onRecurring, { setsFocus: false })
+          )}
+        </>
       )}
     </>
   )
@@ -107,6 +104,7 @@ export function ItemMenu({ focusId, item, sections, actions }: {
           data-testid={`item-menu-${item.id}`}
           data-focus-id={focusId}
           aria-label={`More for ${item.name}`}
+          title="More"
           className="h-12 w-12 shrink-0 text-muted-foreground md:h-9 md:w-9 print:hidden"
         >
           <MoreHorizontal className="h-5 w-5" />
@@ -119,7 +117,6 @@ export function ItemMenu({ focusId, item, sections, actions }: {
             data-testid="item-sheet"
             aria-describedby={undefined}
             onOpenAutoFocus={event => {
-              isFocusSet.current = false
               // The sheet itself, so that no entry looks chosen.
               event.preventDefault()
               if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus()
@@ -136,13 +133,13 @@ export function ItemMenu({ focusId, item, sections, actions }: {
         </Popup.Portal>
       ) : (
         <Popup.Content
+          data-testid="item-popup"
           aria-describedby={undefined}
           onOpenAutoFocus={event => {
-            isFocusSet.current = false
             if (event.currentTarget instanceof HTMLElement) event.currentTarget.scrollIntoView({ block: 'nearest' })
           }}
           onCloseAutoFocus={onCloseAutoFocus}
-          className="absolute right-1 top-full z-20 w-72 max-w-full rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg focus:outline-none"
+          className="absolute right-1 top-full z-20 w-80 max-w-full rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg focus:outline-none"
         >
           <Popup.Title className="sr-only">More for {item.name}</Popup.Title>
           {entries}

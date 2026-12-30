@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { simpleMealsApi, tripsApi, universalItemsApi } from './api'
 import { clearUndo, showError } from './messages'
+import { device, outbox } from './offline'
 import type { ApiFailure, ApiResult } from './request'
 import { createStore, type Store } from './store'
 import { createTripStore } from './trip-store'
@@ -25,18 +26,23 @@ const reporting = {
   },
 }
 
+const useStoreState = <T,>({ subscribe, getState }: Store<T>) => useSyncExternalStore(subscribe, getState, getState)
+
 function useStore<T, S extends Store<T>>(store: S & Store<T>) {
-  const state = useSyncExternalStore(store.subscribe, store.getState, store.getState)
   useEffect(() => {
     void store.refresh()
   }, [store])
-  return state
+  return useStoreState<T>(store)
 }
 
-/** One trip. The changes are listed in `trip-store.ts`. */
+/**
+ * One trip. The changes are listed in `trip-store.ts`. Those to items of the
+ * active trip also work without a connection, and so does loading it.
+ */
 export function useTrip(id: string) {
-  const store = useMemo(() => createTripStore(id, reporting), [id])
-  const { data, error, saving } = useStore(store)
+  const store = useMemo(() => createTripStore(id, { ...reporting, outbox, device }), [id])
+  useEffect(() => store.open(), [store])
+  const { data, error, saving } = useStoreState(store)
   return { ...store, trip: data, error, saving }
 }
 

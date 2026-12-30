@@ -13,8 +13,11 @@ export function scaleIngredients(
   const factor = servings && writtenYield && servings > 0 && writtenYield > 0
     ? servings / writtenYield
     : 1
+  if (factor === 1) return ingredients.map(ing => ({ ...ing }))
   return ingredients.map(ing => ({
     ...ing,
+    // The recipe's own words give the amount before scaling.
+    line: undefined,
     quantity: ing.quantity === null ? null : ing.quantity * factor,
   }))
 }

@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { buildTrip, createTrip, finishTrip, item, itemById, items, listInOrder, tripStatus } from './pages/data'
 import { box, capture, expect, PHONE, scrollTo, scrollTop, test } from './pages/phone'
-import { checkbox, expectListOrder, openList, row } from './pages/screens'
+import { addItem, addMeal, checkbox, expectListOrder, openList, openRecipes, row } from './pages/screens'
 
 test.use(PHONE)
 
@@ -46,8 +46,7 @@ test('two shoppers check different items at the same time and see each other\'s'
 
   // Unchecking, adding and changing arrive too. Nobody is named: both sign-ins are the same user today.
   await checkbox(partner, mine[0].id).tap()
-  await partner.getByTestId('add-item-name').fill('Birthday candles')
-  await partner.getByTestId('add-item-btn').tap()
+  await addItem(partner, 'Birthday candles')
   await expect(checkbox(page, mine[0].id)).not.toBeChecked(SOON)
   await expect(page.getByText('Birthday candles')).toBeVisible(SOON)
   await expect(page.getByText(/second-shopper|Default User|checked by/i)).toHaveCount(0)
@@ -189,15 +188,14 @@ test('an open menu stays, also when its item is hidden on the other phone', asyn
 test('a meal added on one phone arrives on the other, and a half-made choice there is kept', async ({ page, partner, request, db }, info) => {
   const tripId = await buildTrip(request, 'White Chicken Chili\nBaked Ziti')
   await Promise.all([openList(page, tripId), openList(partner, tripId)])
-  await partner.getByTestId('add-meal-input').fill('Soba Noodles')
-  await partner.getByTestId('add-meal-btn').tap()
+  await openRecipes(page)
+  await addMeal(partner, 'Soba Noodles')
   await expect(page.getByTestId('chip-status-2')).toHaveText('Pick one', SOON)
 
   await page.getByTestId('chip-resolve-2').tap()
   await page.getByTestId('recipe-search-2').fill('Turk')
   await capture(page, info, 'resolve-dialog')
-  await partner.getByTestId('add-meal-input').fill('Turkey Taco Skillet')
-  await partner.getByTestId('add-meal-btn').tap()
+  await addMeal(partner, 'Turkey Taco Skillet')
   await expect(page.getByTestId('recipe-chip-3')).toHaveCount(1, SOON)
   await expect(page.getByTestId('recipe-search-2')).toHaveValue('Turk')
   await expect(page.getByTestId('recipe-search-2')).toBeFocused()
@@ -261,12 +259,12 @@ test('a check-off on its way wins over what the server said before',async ({ pag
 })
 
 test('a reload that ends late does not undo what a poll brought meanwhile', async ({ page, request, db, expectedErrors }) => {
-  expectedErrors.push(/\/items\/.* 500/)
+  expectedErrors.push(/\/items\/.* 404/)
   const tripId = await buildTrip(request, WEEK)
   await openList(page, tripId)
   const [mine, , , theirs] = await listInOrder(db)
 
-  // A check-off fails, which loads the trip again. That answer is held back.
+  // A check-off is refused, which loads the trip again. That answer is held back.
   let release = () => {}
   const held = new Promise<void>(resolve => { release = resolve })
   let isHolding = false
@@ -276,7 +274,8 @@ test('a reload that ends late does not undo what a poll brought meanwhile', asyn
     await held
     await route.fulfill({ response })
   })
-  await page.route('**/api/trips/*/items/*', route => route.fulfill({ status: 500, json: { error: 'Test failure' } }))
+  await page.route('**/api/trips/*/items/*', route =>
+    route.fulfill({ status: 404, json: { error: 'Test refusal', reason: 'not_found' } }))
   await checkbox(page, mine.id).tap()
   await expect.poll(() => isHolding).toBe(true)
   await request.patch(`/api/trips/${tripId}/items/${theirs.id}`, { data: { isChecked: true } })
@@ -289,35 +288,35 @@ test('a reload that ends late does not undo what a poll brought meanwhile', asyn
   expect(await checkbox(page, theirs.id).isChecked()).toBe(true)
 })
 
-test('a change that hangs is given up and the list then shows the truth, and silence is announced', async ({ page, request, db }) => {
-  test.setTimeout(90_000)
+test('a change whose answer is lost is sent again, and silence is announced', async ({ page, request, db }) => {
+  test.setTimeout(120_000)
   await openList(page, await buildTrip(request, WEEK))
   const eggs = await item(db, 'eggs')
   const milk = await item(db, 'milk')
   const notice = page.getByTestId('sync-problem')
-  const message = page.getByTestId('message')
+  const sent = page.getByTestId('sync-done')
 
   // The check-off arrives, but its answer doesn't.
   await page.route('**/api/trips/*/items/*', async route => void (await route.fetch()))
   await checkbox(page, eggs.id).tap()
-  await expect(message).toContainText("Couldn't reach the server", { timeout: 20_000 })
-  await expect(checkbox(page, eggs.id)).toBeChecked(SOON)
+  await expect(notice).toHaveText('Offline. 1 change saved on this phone.', { timeout: 20_000 })
+  await expect(checkbox(page, eggs.id)).toBeChecked()
   expect((await itemById(db, eggs.id)).isChecked).toBe(true)
-  await expect(notice).toHaveCount(0, SOON)
-  await page.getByRole('button', { name: 'Dismiss' }).tap()
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await expect(sent).toHaveText('Back online. 1 change sent.', { timeout: 45_000 })
+  await expect(checkbox(page, eggs.id)).toBeChecked()
+  expect((await itemById(db, eggs.id)).isChecked).toBe(true)
 
   // Nothing gets through any more, without any request failing by itself.
   await page.route('**/api/**', () => {})
   await checkbox(page, milk.id).tap()
   await expect(checkbox(page, milk.id)).toBeChecked()
-  await expect(notice).toContainText('No connection', { timeout: 15_000 })
-  await expect(message).toContainText("Couldn't reach the server")
-  await expect(checkbox(page, milk.id)).not.toBeChecked()
+  await expect(notice).toHaveText('Offline. 1 change saved on this phone.', { timeout: 20_000 })
 
   await page.unrouteAll({ behavior: 'ignoreErrors' })
-  await expect(notice).toHaveCount(0, { timeout: 30_000 })
-  await checkbox(page, milk.id).tap()
-  await expect.poll(async () => (await itemById(db, milk.id)).isChecked, SOON).toBe(true)
+  await expect(sent).toBeVisible({ timeout: 45_000 })
+  await expect(checkbox(page, milk.id)).toBeChecked()
+  expect((await itemById(db, milk.id)).isChecked).toBe(true)
 })
 
 test('a trip finished or replaced on the other phone is announced, with the way to the current one', async ({
@@ -336,11 +335,11 @@ test('a trip finished or replaced on the other phone is announced, with the way 
   await expect(note).toContainText('finished on another device', SOON)
   await expect(note).toContainText('No trip is active now')
   await expect(note).toBeInViewport()
-  await expect(page.getByTestId('add-item-name')).toHaveCount(0)
+  await expect(page.getByTestId('add-open-btn')).toHaveCount(0)
 
   // Reopened over there: the list is back here.
   await partner.getByTestId('reopen-trip-0').tap()
-  await expect(page.getByTestId('add-item-name')).toBeVisible(SOON)
+  await expect(page.getByTestId('add-open-btn')).toBeVisible(SOON)
   await expect(note).toHaveCount(0)
 
   const second = await createTrip(request, 'Thai Basil Pork')

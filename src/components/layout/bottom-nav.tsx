@@ -15,7 +15,8 @@ export function BottomNav() {
     <nav
       aria-label="Main"
       data-testid="bottom-nav"
-      className="flex shrink-0 border-t bg-white px-1 pb-[env(safe-area-inset-bottom)] md:hidden print:hidden"
+      // The lock of the grocery list takes its place.
+      className="flex shrink-0 border-t bg-white px-1 pb-[env(safe-area-inset-bottom)] in-[body:has([data-pocket-lock])]:hidden md:hidden print:hidden"
     >
       {BOTTOM_NAV.map(({ id, name, href }) => {
         const Icon = ICONS[id]

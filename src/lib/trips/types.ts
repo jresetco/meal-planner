@@ -20,6 +20,22 @@ export interface NormalizedIngredient {
   unit: string | null
   section: StoreSection
   optional: boolean
+  /** The recipe's own words, while the amount is still the one written there. */
+  line?: string
+  /** Ounces in one package, when the recipe says so. */
+  packageOz?: number
+}
+
+/** What one recipe or buy adds to an item, for showing it and for the store amount. */
+export interface ItemSource {
+  /** The recipe or meal, or "Recurring". */
+  recipe: string
+  /** As the recipe names it. */
+  name: string
+  quantity: number | null
+  unit: string | null
+  line?: string
+  packageOz?: number
 }
 
 /** Origins of the items computed by the merge; the rest are added directly. */
@@ -29,7 +45,7 @@ export type DerivedOrigin = Extract<GroceryItemOrigin, 'RECIPE' | 'RECURRING'>
 export interface DerivedItem {
   /** RECIPE when any recipe needs it, RECURRING when only recurring buys do. */
   origin: DerivedOrigin
-  /** Normalized name + unit family; stable across rebuilds. */
+  /** `foodSourceKey` of the food; stable across rebuilds. */
   sourceKey: string
   name: string
   quantity: number | null
@@ -37,6 +53,7 @@ export interface DerivedItem {
   section: StoreSection
   mealNames: string[]
   isOptional: boolean
+  sources: ItemSource[]
 }
 
 /** A derived item after the pantry staples were applied. */
@@ -46,8 +63,9 @@ export interface StapledItem extends DerivedItem {
 }
 
 /** A row ready to be created on a trip's grocery list. */
-export interface ListItemDraft extends Omit<StapledItem, 'sourceKey' | 'origin'> {
+export interface ListItemDraft extends Omit<StapledItem, 'sourceKey' | 'origin' | 'sources'> {
   origin: GroceryItemOrigin
   sourceKey: string | null
   universalItemId: string | null
+  sources?: ItemSource[]
 }

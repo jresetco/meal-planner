@@ -24,7 +24,7 @@ test('switching to a searched recipe and back keeps both', async ({ page, db }) 
   await expect(page.getByTestId('row-status-0')).toHaveText('Matched')
 
   await page.getByTestId('outcome-simple-0').click()
-  await expect(page.getByTestId('row-status-0')).toHaveText('Simple meal')
+  await expect(page.getByTestId('row-status-0')).toHaveText('Manual entry')
   await expect(card.getByRole('checkbox', { name: /croutons/i })).toBeChecked()
   await expect(card.getByRole('checkbox', { name: /salad mix/i })).toBeChecked()
 

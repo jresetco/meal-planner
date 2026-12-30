@@ -17,17 +17,16 @@ import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { UnifiedRulesEditor } from '@/components/shared/unified-rules-editor'
 import { HistoricalUpload } from '@/components/settings/historical-upload'
+import { PantryIcon, RecurringIcon } from '@/components/household-icons'
 import { MessageArea } from '@/components/trips'
 import { Staples } from '@/components/trips/settings/staples'
 import {
   ChefHat,
-  ShoppingCart,
   Clock,
   Plus,
   X,
   Save,
   RefreshCw,
-  Repeat,
   Merge,
   ChevronRight,
   ListOrdered,
@@ -519,7 +518,7 @@ export default function SettingsPage() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <ShoppingCart className="h-5 w-5" />
+            <PantryIcon className="h-5 w-5" />
             Pantry Staples
           </CardTitle>
           <CardDescription>
@@ -537,7 +536,7 @@ export default function SettingsPage() {
           <CardHeader>
             <CardTitle className="flex items-center justify-between">
               <span className="flex items-center gap-2">
-                <Repeat className="h-5 w-5" />
+                <RecurringIcon className="h-5 w-5" />
                 Recurring Grocery Items
               </span>
               <ChevronRight className="h-5 w-5 text-muted-foreground group-hover:text-emerald-600 transition-colors" />

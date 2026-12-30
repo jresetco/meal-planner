@@ -1,8 +1,10 @@
-import { normalizeItemName, suggestSection, type RecurringItem } from '@/lib/ai/grocery-generator'
+import { suggestSection, type RecurringItem } from '@/lib/ai/grocery-generator'
 import type { StoreSection } from '@/types'
+import { isNothingToBuy, readFood, resolveFood, splitFoods } from './food'
 import { OTHER_STORE_SECTIONS } from './section-order'
-import type { DerivedItem, DerivedOrigin, NormalizedIngredient } from './types'
-import { roundUpCount, sumAmounts, unitFamily } from './units'
+import { foodSourceKey } from './source-key'
+import type { DerivedItem, DerivedOrigin, ItemSource, NormalizedIngredient } from './types'
+import { roundUpCount, sumAmounts, unitFamily, type Amount } from './units'
 
 /** Shown among an item's meal names when a recurring buy contributes to it. */
 export const RECURRING_LABEL = 'Recurring'
@@ -17,13 +19,8 @@ export interface Contribution {
 export interface MergeOptions {
   /** Normalized source name -> canonical name. */
   synonyms: Map<string, string>
-  /** Normalized name -> the section the household moved it to. */
+  /** The food's key (`listName`) -> the section the household moved it to. */
   sectionOverrides: Map<string, StoreSection>
-}
-
-/** Identity of an item across rebuilds: normalized name + unit family. */
-export function buildSourceKey(name: string, unit: string | null): string {
-  return `${normalizeItemName(name)}|${unitFamily(unit)}`
 }
 
 /** The trip's ticked recurring buys as one more source for the merge. */
@@ -36,73 +33,94 @@ export function recurringContribution(buys: RecurringItem[]): Contribution {
 }
 
 interface GroupEntry {
-  recipeName: string
   origin: DerivedOrigin
-  ingredient: NormalizedIngredient
+  source: ItemSource
+  section: StoreSection
+  optional: boolean
+  /** The household's own name for it. */
+  chosenName: string | null
 }
 
-/**
- * Fold ingredients without any amount ("olive oil") into a group of the same
- * name that has a unit ("2 tbsp olive oil"), so they don't get their own row.
- */
-function foldAmountless(groups: Map<string, GroupEntry[]>): void {
-  for (const [key, group] of groups) {
-    const { name } = group[0].ingredient
-    if (key !== buildSourceKey(name, null) || group.some(g => g.ingredient.quantity !== null)) continue
-    const normalized = normalizeItemName(name)
-    const target = [...groups].find(
-      ([other, entries]) => other !== key && normalizeItemName(entries[0].ingredient.name) === normalized
-    )
-    if (!target) continue
-    target[1].push(...group)
-    groups.delete(key)
+/** The most frequent of some names, the first of them when several are; compared without case. */
+function mostCommon(names: string[]): string {
+  const count = (name: string) => names.filter(other => other.toLowerCase() === name.toLowerCase()).length
+  return names.reduce((best, name) => (count(name) > count(best) ? name : best))
+}
+
+/** What to call a food: the household's name, else the recipes' without the preparation. */
+function nameOf(key: string, group: GroupEntry[]): string {
+  const chosen = group.find(entry => entry.chosenName !== null)?.chosenName
+  if (chosen) return chosen
+  const foods = group.map(({ source }) => readFood(source.name, source.unit))
+  // "boneless skinless" stays when every recipe wants it that way.
+  const full = foods.map(food => food.fullLabel)
+  if (full.every(name => name.toLowerCase() === full[0].toLowerCase())) return full[0]
+  // "lemon", from "lemon juice" and "lemons", names the thing to buy.
+  const whole = foods.filter(food => food.own === key)
+  return mostCommon((whole.length > 0 ? whole : foods).map(food => food.label))
+}
+
+/** One amount for the whole group: the total in the kind of unit most of it is in. All amounts are in `sources`. */
+function mainAmount(amounts: Amount[]): Amount {
+  const known = amounts.filter(amount => amount.quantity !== null)
+  if (known.length === 0) return sumAmounts(amounts)
+  const families = new Map<string, Amount[]>()
+  for (const amount of known) {
+    const family = unitFamily(amount.unit)
+    families.set(family, [...(families.get(family) ?? []), amount])
   }
+  const most = [...families.values()].reduce((best, group) => (group.length > best.length ? group : best))
+  return roundUpCount(sumAmounts(most))
 }
 
 /**
- * Combine the trip's ingredients into one item per name and unit family.
- * Amounts in the same family are added; amounts that can't be converted
- * ("2 cups" and "1 bunch") stay separate items. An ingredient without an amount
- * joins an item of the same name, leaving its amount as it is. Counted totals
- * are rounded up to whole items.
+ * Combine the trip's ingredients into one item per food, however each recipe
+ * words it. Amounts of one kind are added; `sources` keeps every amount, so
+ * that the list can show them all and work out what to buy. Counted totals are
+ * rounded up to whole items.
  */
 export function mergeContributions(contributions: Contribution[], opts: MergeOptions): DerivedItem[] {
   const groups = new Map<string, GroupEntry[]>()
   for (const { recipeName, origin, ingredients } of contributions) {
-    for (const original of ingredients) {
-      const synonym = opts.synonyms.get(normalizeItemName(original.name))
-      const ingredient = synonym ? { ...original, name: synonym } : original
-      // A recurring buy's section was chosen by the user, so it is kept.
-      if (synonym && origin === 'RECIPE') {
-        const section = suggestSection(synonym)
-        if (section !== 'OTHER') ingredient.section = section
+    for (const { name: fullName, quantity, unit, section, optional, line, packageOz } of ingredients) {
+      const names = splitFoods(fullName, quantity !== null)
+      for (const name of names) {
+        const { key, label } = resolveFood(name, opts.synonyms, unit)
+        if (!key || (origin === 'RECIPE' && isNothingToBuy(key))) continue
+        // "Juice of 1 lime" and "garlic cloves" have some of the amount in the name.
+        const food = readFood(name, unit)
+        const amount = quantity === null
+          ? { quantity: food.quantity, unit: food.quantity === null ? unit : food.unit }
+          : { quantity, unit: unit ?? food.unit }
+        const renamedSection = label === null || origin === 'RECURRING' ? 'OTHER' : suggestSection(label)
+        const entry: GroupEntry = {
+          origin,
+          source: { recipe: recipeName, name, ...amount, ...(line && { line }), ...(packageOz && { packageOz }) },
+          // A recurring buy's section was chosen by the user, so it is kept.
+          section: renamedSection !== 'OTHER' ? renamedSection : names.length > 1 ? suggestSection(readFood(name).label) : section,
+          optional,
+          chosenName: label,
+        }
+        const group = groups.get(key)
+        if (group) group.push(entry)
+        else groups.set(key, [entry])
       }
-      if (!normalizeItemName(ingredient.name)) continue
-
-      const key = buildSourceKey(ingredient.name, ingredient.unit)
-      const group = groups.get(key)
-      if (group) group.push({ recipeName, origin, ingredient })
-      else groups.set(key, [{ recipeName, origin, ingredient }])
     }
   }
-  foldAmountless(groups)
 
-  return Array.from(groups, ([sourceKey, group]) => {
-    const ingredients = group.map(g => g.ingredient)
-    const { name } = ingredients[0]
-    return {
-      origin: group.some(g => g.origin === 'RECIPE') ? 'RECIPE' : 'RECURRING',
-      sourceKey,
-      name,
-      ...roundUpCount(sumAmounts(ingredients)),
-      section:
-        opts.sectionOverrides.get(normalizeItemName(name)) ??
-        // Buying it at another store was the user's choice.
-        group.find(g => g.origin === 'RECURRING' && OTHER_STORE_SECTIONS.includes(g.ingredient.section))?.ingredient.section ??
-        ingredients.find(i => i.section !== 'OTHER')?.section ??
-        'OTHER',
-      mealNames: [...new Set(group.map(g => g.recipeName))],
-      isOptional: ingredients.every(i => i.optional),
-    }
-  })
+  return Array.from(groups, ([key, group]): DerivedItem => ({
+    origin: group.some(entry => entry.origin === 'RECIPE') ? 'RECIPE' : 'RECURRING',
+    sourceKey: foodSourceKey(key),
+    name: nameOf(key, group),
+    ...mainAmount(group.map(entry => entry.source)),
+    section:
+      opts.sectionOverrides.get(key) ??
+      // Buying it at another store was the user's choice.
+      group.find(entry => entry.origin === 'RECURRING' && OTHER_STORE_SECTIONS.includes(entry.section))?.section ??
+      group.find(entry => entry.section !== 'OTHER')?.section ??
+      'OTHER',
+    mealNames: [...new Set(group.map(entry => entry.source.recipe))],
+    isOptional: group.every(entry => entry.optional),
+    sources: group.map(entry => entry.source),
+  }))
 }

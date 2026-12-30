@@ -52,5 +52,10 @@ describe('request', () => {
     expect(await request('GET', '/x')).toMatchObject({ ok: false, reason: 'server' })
     answer(502, '<html>')
     expect(await request('GET', '/x')).toMatchObject({ ok: false, reason: 'server' })
+    // A proxy's page says nothing about the item asked for.
+    answer(404, '<html>')
+    expect(await request('GET', '/x')).toMatchObject({ ok: false, reason: 'server' })
+    answer(429, '{"error":"Too many requests"}')
+    expect(await request('GET', '/x')).toMatchObject({ ok: false, reason: 'server' })
   })
 })

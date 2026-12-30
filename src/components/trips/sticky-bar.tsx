@@ -8,7 +8,7 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react'
  * headings that stick below it (`STICKY_HEADING`) never slide under it, also
  * when it grows by a line.
  */
-export function StickyBar({ children }: { children: ReactNode }) {
+export function StickyBar({ isHidden = false, children }: { isHidden?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const bar = ref.current
@@ -23,6 +23,7 @@ export function StickyBar({ children }: { children: ReactNode }) {
   return (
     <div
       ref={ref}
+      hidden={isHidden}
       data-sticky-bar
       className="max-md:sticky max-md:top-0 max-md:z-10 max-md:-mx-4 max-md:border-b max-md:bg-gray-50 max-md:px-4 max-md:py-2 print:hidden"
     >
@@ -36,7 +37,7 @@ export function StickyBar({ children }: { children: ReactNode }) {
  * below the bar and heading. (Scroll padding on the page would do the same, but
  * would also make a field in the bar scroll the page back to its top.)
  */
-export const BELOW_STICKY = 'max-md:[&_:is(input,button)]:scroll-mt-28'
+export const BELOW_STICKY = 'max-md:[&_:is(input,button)]:scroll-mt-[calc(var(--sticky-top,0px)+3rem)]'
 
 /** For a heading that sticks below the bar on a phone. A pixel of overlap hides the seam. */
 export const STICKY_HEADING =

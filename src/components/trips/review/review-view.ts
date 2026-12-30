@@ -1,6 +1,8 @@
 /** How a trip under review is read and changed by the review screen. Pure functions. */
+import { listName } from '@/lib/trips/food'
 import { normalizeItemName } from '@/lib/trips/item-name'
 import { parseOutline } from '@/lib/trips/parse-lines'
+import { synonymsOf } from '../data/trip-changes'
 import type { Line, LineChange, LineIngredient, Trip } from '../data/types'
 import { lineName } from '../trip-view'
 
@@ -75,6 +77,10 @@ export function withToggled<T extends Tickable>(items: T[], k: number, included:
 export const excludedAfterToggle = (items: Tickable[], k: number, included: boolean): string[] =>
   withToggled(items, k, included).filter(item => !item.included).map(item => item.name)
 
+/** The full list of names to leave off, after ticking or unticking all of them. */
+export const excludedAfterAll = (items: Tickable[], included: boolean): string[] =>
+  included ? [] : items.map(item => item.name)
+
 type MealInput = NonNullable<NonNullable<LineChange['simpleMeal']>['ingredients']>[number]
 /** An ingredient of a simple meal, with the amount as written. A new one has no section: the server picks it. */
 export type MealItem = Pick<MealInput, 'name' | 'section'> & {
@@ -101,14 +107,51 @@ export const mealChange = (items: MealItem[]): LineChange => ({
   excludedIngredients: items.filter(item => !item.included).map(item => item.name),
 })
 
+/** What the written amounts of a simple meal are multiplied by for the chosen servings. */
+export function mealFactor(line: Line): number {
+  const written = (line.draftSimpleMeal ?? line.simpleMeal)?.servings
+  return line.servings && written ? line.servings / written : 1
+}
+
 /** The items as shown in the checklist: with the amounts for the chosen servings. */
 export function scaledItems(items: MealItem[], line: Line): LineIngredient[] {
-  const written = (line.draftSimpleMeal ?? line.simpleMeal)?.servings
-  const factor = line.servings && written ? line.servings / written : 1
+  const factor = mealFactor(line)
   return items.map(({ name, quantity, unit, optional, included }) => ({
     name, unit, optional, included,
     quantity: quantity === null ? null : Math.round(quantity * factor * 100) / 100,
   }))
+}
+
+/** What the household keeps for an ingredient. */
+export interface IngredientMark {
+  /** An "always have" pantry staple. */
+  isPantry: boolean
+  /** An active recurring buy. */
+  isRecurring: boolean
+  /** It is ticked for this trip, so the ingredient is bought even if it is a staple. */
+  isTicked: boolean
+  /** Whether the button that shows it can take it back: only what was added from this trip. */
+  canUndoPantry: boolean
+  canUndoRecurring: boolean
+}
+
+/** Looks ingredients up by the name they have on the list, so that every spelling of one gets the same marks. */
+export function readMarks(trip: Pick<Trip, 'staples' | 'recurringItems' | 'synonyms'>): (name: string) => IngredientMark {
+  const synonyms = synonymsOf(trip)
+  const staples = trip.staples.filter(staple => staple.mode === 'ALWAYS_HAVE')
+  const buys = trip.recurringItems.map(buy => ({ ...buy, name: listName(buy.name, synonyms) }))
+  return name => {
+    const key = listName(name, synonyms)
+    const staple = staples.filter(other => other.name === key)
+    const buy = buys.filter(other => other.name === key)
+    return {
+      isPantry: staple.length > 0,
+      isRecurring: buy.length > 0,
+      isTicked: buy.some(other => other.ticked),
+      canUndoPantry: staple.some(other => other.canUndo),
+      canUndoRecurring: buy.some(other => other.canUndo),
+    }
+  }
 }
 
 // ───────────────────────── Links ─────────────────────────

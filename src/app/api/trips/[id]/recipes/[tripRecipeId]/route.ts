@@ -6,6 +6,8 @@ import { LineMealSchema, removeLine, updateLine } from '@/lib/trips/service'
 
 const ROUTE = '/api/trips/[id]/recipes/[tripRecipeId]'
 
+const ExtraSchema = z.string().trim().min(1).max(500)
+
 const UpdateLineSchema = z.object({
   outcome: z.enum(['RECIPE', 'SIMPLE_MEAL', 'LINK']).optional(),
   recipeId: z.string().min(1).max(100).optional(),
@@ -13,6 +15,8 @@ const UpdateLineSchema = z.object({
   simpleMeal: LineMealSchema.optional(),
   saveSimpleMeal: z.boolean().optional(),
   excludedIngredients: z.array(z.string().min(1).max(500)).max(200).optional(),
+  addExtra: z.union([ExtraSchema, z.array(ExtraSchema).min(1).max(100)]).optional(),
+  removeExtra: z.string().min(1).max(500).optional(),
   servings: z.number().int().min(1).max(100).nullable().optional(),
   sourceUrl: z.url({ protocol: /^https?$/ }).max(2000).nullable().optional(),
 })

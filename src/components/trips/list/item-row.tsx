@@ -4,18 +4,20 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
-import { formatAmount, parseAmount } from '../amounts'
+import { parseAmount } from '../amounts'
 import { CheckInput } from '../blocks'
 import type { ItemChange, StoreSection, TripItem } from '../data/types'
+import { StoreAmountIcon } from '../icons'
+import { neededAmount, shownAmounts, type MergeChoice } from '../merged-items'
 import { Tag } from '../tags'
 import { AMOUNT_PROBLEM } from './add-item-bar'
 import { ItemMenu, type ItemActions } from './item-menu'
-import { itemSource } from './list-view'
+import { ItemDetails } from './item-source'
 
 export function NeedsMoreTag({ item }: { item: TripItem }) {
   return (
     <Tag tone="warn" data-testid={`needs-more-${item.id}`}>
-      Needs more: recipes now call for {formatAmount(item.derivedQuantity, item.derivedUnit) || 'more'}
+      Needs more: recipes now call for {neededAmount(item) || 'more'}
     </Tag>
   )
 }
@@ -23,27 +25,55 @@ export function NeedsMoreTag({ item }: { item: TripItem }) {
 /** Changes when the row itself moves; see `useKeepPlace`. */
 const placeOf = (item: TripItem) => `${item.section} ${item.isChecked}`
 
-/** One item to buy. The label covers everything but the menu, so a tap on the row checks it off. */
-export function ItemRow({ rowKey, item, sections, onCheck, actions }: {
+/** What to buy, with a sign where the app worked it out from the recipes' amounts. */
+export function ItemAmount({ item, className }: { item: TripItem; className?: string }) {
+  const { amount, isConverted } = shownAmounts(item)
+  if (!amount) return null
+  return (
+    <span data-testid={`item-amount-${item.id}`} className={cn('tabular-nums', className)}>
+      {isConverted && (
+        <span role="img" aria-label="Store amount:" title="Converted to a store amount">
+          <StoreAmountIcon aria-hidden className="mr-1.5 inline h-4 w-4 align-[-0.15em] text-green-700" />
+        </span>
+      )}
+      {amount}
+    </span>
+  )
+}
+
+/** What a row needs for merging. */
+export interface RowMerging {
+  /** Set while the item to merge another one with is chosen. */
+  pick?: { withName: string; isFrom: boolean; onPick: () => void }
+  merges: MergeChoice[]
+  onSeparate?: (choice: MergeChoice) => void
+}
+
+/** One item to buy. The name's label covers the row up to the menu, so a tap on it checks the item off. */
+export function ItemRow({ rowKey, item, sections, onCheck, actions, merging }: {
   rowKey: string
   item: TripItem
   sections: StoreSection[]
   /** Left out, with `actions`, on a finished trip. */
   onCheck?: (isChecked: boolean) => void
   actions?: ItemActions
+  merging?: RowMerging
 }) {
   const detailsId = useId()
+  const checkId = useId()
+  const { recipes } = shownAmounts(item)
+  const pick = merging?.pick
   const isEdited = item.sourceKey !== null && (item.userEditedQuantity || item.userEditedName)
   const text = cn(item.isChecked && 'line-through', (item.isChecked || item.isOptional) && 'text-muted-foreground', item.isOptional && 'italic')
   return (
-    <li data-testid={`item-${item.id}`} data-place={placeOf(item)} className="relative flex items-center pr-1">
-      <label
-        className={cn(
-          'flex min-h-15 min-w-0 flex-1 touch-manipulation items-center gap-3 py-2 pl-3 pr-2 md:min-h-12',
-          onCheck && 'cursor-pointer'
-        )}
-      >
+    <li
+      data-testid={`item-${item.id}`}
+      data-place={placeOf(item)}
+      className={cn('relative flex items-center pr-1', pick?.isFrom && 'bg-blue-50')}
+    >
+      <div className="relative isolate flex min-h-15 min-w-0 flex-1 touch-manipulation items-center gap-3 py-2 pl-3 pr-2 md:min-h-12">
         <CheckInput
+          id={checkId}
           data-testid={`item-check-${item.id}`}
           data-focus-id={`check-${rowKey}`}
           aria-label={`${item.name} bought`}
@@ -51,25 +81,55 @@ export function ItemRow({ rowKey, item, sections, onCheck, actions }: {
           checked={item.isChecked}
           disabled={!onCheck}
           onChange={event => onCheck?.(event.target.checked)}
-          className="h-6 w-6 md:h-5 md:w-5"
+          className="relative z-10 h-6 w-6 md:h-5 md:w-5"
         />
         <span className="min-w-0 flex-1">
-          <span className={cn('block break-words', text)}>{item.name}</span>
+          <label
+            htmlFor={checkId}
+            className={cn('block break-words first-letter:uppercase after:absolute after:inset-0', onCheck && 'cursor-pointer', text)}
+          >
+            {item.name}
+          </label>
           <span id={detailsId} className="block break-words text-sm text-muted-foreground">
             {item.noLongerNeeded ? (
               <Tag data-testid={`not-needed-${item.id}`}>No longer needed</Tag>
             ) : (
-              `${item.isOptional ? 'Optional · ' : ''}${itemSource(item)}`
+              <ItemDetails
+                item={item}
+                before={<>{item.isOptional && 'Optional · '}{recipes && `Recipes: ${recipes} · `}</>}
+                merges={merging?.merges}
+                onSeparate={merging?.onSeparate}
+              />
             )}
             {item.needsMore && <> <NeedsMoreTag item={item} /></>}
             {isEdited && <> <Tag>edited</Tag></>}
           </span>
         </span>
-        <span className={cn('max-w-[40%] break-words text-right text-sm tabular-nums', text)}>
-          {formatAmount(item.quantity, item.unit)}
-        </span>
-      </label>
-      {actions && <ItemMenu focusId={`menu-${rowKey}`} item={item} sections={sections} actions={actions} />}
+        <label
+          htmlFor={checkId}
+          className={cn(
+            // Above the name's label, so that the sign's tooltip shows.
+            'relative z-10 max-w-[40%] break-words text-right font-medium', onCheck && 'cursor-pointer', text,
+            // Leaves the name room beside "Merge here".
+            pick && !pick.isFrom && 'max-md:hidden'
+          )}
+        >
+          <ItemAmount item={item} />
+        </label>
+      </div>
+      {pick && !pick.isFrom && (
+        <Button
+          variant="outline"
+          size="sm"
+          data-testid={`merge-here-${item.id}`}
+          aria-label={`Merge ${pick.withName} with ${item.name}`}
+          className="mr-1 shrink-0 max-md:h-11"
+          onClick={pick.onPick}
+        >
+          Merge here
+        </Button>
+      )}
+      {actions && !pick && <ItemMenu focusId={`menu-${rowKey}`} item={item} sections={sections} actions={actions} />}
     </li>
   )
 }
@@ -82,7 +142,8 @@ export function EditItemRow({ item, onSave, onCancel }: {
   onSave: (change: ItemChange | null) => void
   onCancel: () => void
 }) {
-  const startAmount = formatAmount(item.quantity, item.unit)
+  // As the row shows it, without the size of a package.
+  const [startAmount] = useState(() => shownAmounts(item).amount.replace(/\s*\([^)]*\)/g, ''))
   const [name, setName] = useState(item.name)
   const [amount, setAmount] = useState(startAmount)
   const [problem, setProblem] = useState('')

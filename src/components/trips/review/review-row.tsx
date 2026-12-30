@@ -1,12 +1,13 @@
 'use client'
 
 import { useState } from 'react'
-import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import type { Line, LineChange } from '../data'
+import { ManualEntryIcon, PaprikaIcon, RecipeLinkIcon, RemoveMealIcon } from '../icons'
+import type { IngredientMarks } from '../mark-buttons'
 import { SegmentedControl } from '../segmented-control'
 import { ServingsStepper } from '../servings-stepper'
 import { StatusBadge, Tag } from '../tags'
@@ -35,8 +36,7 @@ export interface ReviewRowProps {
   /** The build named this row as one to fix. */
   isMarked: boolean
   syncProgress: string | null
-  /** Shown in place of an ingredient's amount, e.g. "pantry staple". */
-  noteFor: (name: string) => string | undefined
+  marks: IngredientMarks
   onOutcome: (outcome: Outcome) => void
   onPick: (match: LineChange) => void
   onChange: (change: LineChange) => Promise<boolean>
@@ -46,7 +46,7 @@ export interface ReviewRowProps {
 
 /** One meal: what it is, for how many, and what to buy for it. */
 export function ReviewRow({
-  index, line, switchingTo, isMarked, syncProgress, noteFor, onOutcome, onPick, onChange, onRemove, onResync,
+  index, line, switchingTo, isMarked, syncProgress, marks, onOutcome, onPick, onChange, onRemove, onResync,
 }: ReviewRowProps) {
   // Kept here, so that it is still there after switching away and back.
   const [query, setQuery] = useState(() => mealName(line))
@@ -97,6 +97,7 @@ export function ReviewRow({
           <div className="flex shrink-0 flex-col gap-2 sm:items-end">
             <SegmentedControl<Outcome>
               label={`What ${title} is`}
+              isStackedOnPhone
               value={outcome}
               disabled={isWaiting}
               onChange={next => {
@@ -104,9 +105,9 @@ export function ReviewRow({
                 onOutcome(next)
               }}
               options={[
-                { value: 'RECIPE', label: 'Paprika recipe', testId: `outcome-paprika-${index}` },
-                { value: 'SIMPLE_MEAL', label: 'Simple meal', testId: `outcome-simple-${index}` },
-                { value: 'LINK', label: 'Recipe link', testId: `outcome-link-${index}` },
+                { value: 'RECIPE', label: 'Paprika recipe', Icon: PaprikaIcon, testId: `outcome-paprika-${index}` },
+                { value: 'SIMPLE_MEAL', label: 'Manual entry', Icon: ManualEntryIcon, testId: `outcome-simple-${index}` },
+                { value: 'LINK', label: 'Recipe link', Icon: RecipeLinkIcon, testId: `outcome-link-${index}` },
               ]}
             />
             <div className="flex items-center justify-end gap-2">
@@ -125,13 +126,14 @@ export function ReviewRow({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="h-9 w-9"
+                className="h-11 w-11 md:h-9 md:w-9"
                 data-testid={`remove-line-${index}`}
                 aria-label={`Remove ${title}`}
+                title="Remove this meal"
                 disabled={isWaiting}
                 onClick={onRemove}
               >
-                <X className="h-4 w-4" />
+                <RemoveMealIcon className="h-4 w-4" />
               </Button>
             </div>
           </div>
@@ -143,7 +145,7 @@ export function ReviewRow({
             <Skeleton className="h-9" />
           </div>
         ) : isSimple ? (
-          <SimpleMealPanel index={index} line={line} onChange={onChange} noteFor={noteFor} />
+          <SimpleMealPanel index={index} line={line} onChange={onChange} marks={marks} />
         ) : (
           <>
             {!line.isReady && line.extraItems.length > 0 && (
@@ -156,7 +158,7 @@ export function ReviewRow({
               <RecipeIngredients
                 index={index}
                 line={line}
-                noteFor={noteFor}
+                marks={marks}
                 onChange={onChange}
                 action={outcome === 'LINK' ? (
                   <Button

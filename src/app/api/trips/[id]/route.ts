@@ -2,8 +2,8 @@ import { NextRequest } from 'next/server'
 import { StoreSection } from '@prisma/client'
 import { z } from 'zod'
 import { auth } from '@/lib/auth'
-import { readBody, resultResponse, serverError, unauthorized } from '@/lib/trips/http'
-import { finishTrip, getTrip, reopenTrip, updateTrip } from '@/lib/trips/service'
+import { FinishIdSchema, LeftoversSchema, readBody, resultResponse, serverError, unauthorized } from '@/lib/trips/http'
+import { discardEdits, finishTrip, getTrip, reopenTrip, updateTrip } from '@/lib/trips/service'
 
 const TripDate = z
   .union([z.iso.date(), z.iso.datetime({ offset: true })])
@@ -11,7 +11,8 @@ const TripDate = z
 
 // Either an action on its own, or changes to the trip's details.
 const PatchTripSchema = z.union([
-  z.strictObject({ action: z.enum(['finish', 'reopen']) }),
+  z.strictObject({ action: z.literal('finish'), leftovers: LeftoversSchema, finishId: FinishIdSchema }),
+  z.strictObject({ action: z.enum(['finish', 'reopen', 'discard_edits']) }),
   z.strictObject({
     label: z.string().max(200).nullable().optional(),
     startDate: TripDate.nullable().optional(),
@@ -46,7 +47,7 @@ export async function GET(
   }
 }
 
-// PATCH /api/trips/[id] - Change details, finish or reopen
+// PATCH /api/trips/[id] - Change details, finish, reopen, or put a review back to how it began
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -60,10 +61,14 @@ export async function PATCH(
     const body = await readBody(request, PatchTripSchema, '/api/trips/[id]')
     if (body.response) return body.response
 
-    const { householdId } = session.user
+    const { householdId, id: userId } = session.user
     if (!('action' in body.data)) return resultResponse(await updateTrip(householdId, id, body.data))
+    if ('leftovers' in body.data) {
+      const { leftovers, finishId } = body.data
+      return resultResponse(await finishTrip(householdId, id, { leftovers, userId, finishId }))
+    }
 
-    const act = body.data.action === 'finish' ? finishTrip : reopenTrip
+    const act = { finish: finishTrip, reopen: reopenTrip, discard_edits: discardEdits }[body.data.action]
     return resultResponse(await act(householdId, id))
   } catch (error) {
     return serverError('/api/trips/[id]', error)

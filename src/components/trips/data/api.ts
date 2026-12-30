@@ -1,9 +1,12 @@
 /** One function per endpoint. All of them resolve to an `ApiResult`; none throws. */
+import type { LeftoverAnswer } from '@/lib/trips/leftovers'
+import type { SentChange } from '@/lib/trips/service'
 import { noteAiFailure } from './ai-notice'
+import type { QueuedChange } from './offline/changes'
 import { QUICK, request, type ApiResult } from './request'
 import type {
-  ActiveSnapshot, BuildOptions, ItemChange, LineChange, NewItem, NewRecurringItem, NewSimpleMeal, NewTrip,
-  NewUniversalItem, RecipeSearchResult, RecurringChange, RecurringItem, SavedMeal, SimpleMealChange, Staple,
+  ActiveSnapshot, BuildOptions, HouseholdItemChange, ItemChange,LineChange, NewItem, NewRecurringItem, NewSimpleMeal, NewTrip,
+  NewUniversalItem, ReadIngredient, RecipeSearchResult, RecurringChange, RecurringItem, SavedMeal, SimpleMealChange, Staple,
   StapleMode, StoreSection, Trip, TripChange, TripItem, TripList, UniversalItemChange, UniversalListItem,
 } from './types'
 
@@ -25,8 +28,15 @@ export const tripsApi = {
   create: (trip: NewTrip) => matching(request('POST', path('trips'), trip)),
   get: (id: string) => request<Trip>('GET', path('trips', id), undefined, QUICK),
   update: (id: string, change: TripChange) => request<Trip>('PATCH', path('trips', id), change),
-  finish: (id: string) => request<Trip>('PATCH', path('trips', id), { action: 'finish' }),
+  /** `leftovers`: what becomes of each unbought item. With `finishId`, it can be sent again without harm. */
+  finish: (id: string, leftovers?: LeftoverAnswer[], finishId?: string) =>
+    request<Trip>('PATCH', path('trips', id), { action: 'finish', leftovers, finishId }, QUICK),
   reopen: (id: string) => request<Trip>('PATCH', path('trips', id), { action: 'reopen' }),
+  /** Puts a trip under review back to how its list was first resolved. */
+  discardEdits: (id: string) => request<Trip>('PATCH', path('trips', id), { action: 'discard_edits' }),
+  /** Saves an ingredient as a pantry staple or recurring buy, or takes that back. */
+  setHouseholdItem: (id: string, change: HouseholdItemChange) =>
+    request<Trip>('PATCH', path('trips', id, 'household-items'), change),
   build: (id: string, options: BuildOptions = {}) => request<Trip>('POST', path('trips', id, 'build'), options),
   rebuild: (id: string) => request<Trip>('POST', path('trips', id, 'rebuild')),
   /** Try again to match the open lines. */
@@ -37,17 +47,33 @@ export const tripsApi = {
     matching(request('PATCH', path('trips', id, 'recipes', lineId), change)),
   removeLine: (id: string, lineId: string) => request<Trip>('DELETE', path('trips', id, 'recipes', lineId)),
 
-  addItem: (id: string, item: NewItem) => request<TripItem>('POST', path('trips', id, 'items'), item, QUICK),
-  updateItem: (id: string, itemId: string, change: ItemChange) =>
-    request<TripItem>('PATCH', path('trips', id, 'items', itemId), change, QUICK),
+  /** With `sent`, the same change can be sent again without harm. */
+  addItem: (id: string, item: NewItem, sent?: SentChange) =>
+    request<TripItem>('POST', path('trips', id, 'items'), { ...item, sent }, QUICK),
+  updateItem: (id: string, itemId: string, change: ItemChange, sent?: SentChange) =>
+    request<TripItem>('PATCH', path('trips', id, 'items', itemId), { ...change, sent }, QUICK),
   removeItem: (id: string, itemId: string) =>
     request<{ deleted: boolean }>('DELETE', path('trips', id, 'items', itemId), undefined, QUICK),
 
   searchRecipes: (q: string, limit = 8) =>
     request<RecipeSearchResult[]>('GET', path('trips', 'recipe-search') + query({ q, limit: String(limit) })),
+  /** Names and amounts of typed lines, one entry per line; null where there is no ingredient. Saves nothing. */
+  readIngredients: (lines: string[]) =>
+    request<(ReadIngredient | null)[]>('POST', path('trips', 'read-ingredients'), { lines }, QUICK),
   /** For polling: pass the previous answer's `version` as `since`. */
   active: (since?: string, signal?: AbortSignal) =>
     request<ActiveSnapshot>('GET', path('trips', 'active') + (since ? query({ since }) : ''), undefined, { signal }),
+}
+
+/** Send a change from the outbox. The server refuses it when someone other than `account` is signed in. */
+export function sendChange(
+  { id, tripId, itemId, action }: QueuedChange,
+  about: Omit<SentChange, 'id' | 'seen'> & { account?: string }
+): Promise<ApiResult<TripItem>> {
+  const sent = { id, ...about, ...(action.kind === 'change' && { seen: action.seen }) }
+  return action.kind === 'add'
+    ? tripsApi.addItem(tripId, action.input, sent)
+    : tripsApi.updateItem(tripId, itemId, action.input, sent)
 }
 
 export const universalItemsApi = {

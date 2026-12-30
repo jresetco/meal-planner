@@ -15,36 +15,75 @@ describe('mergeContributions', () => {
   it('adds the same ingredient across recipes, ignoring case and plurals', () => {
     expect(merge({ Soup: [ing('Carrots', 2)], Stew: [ing('carrot', 3)] })).toEqual([{
       origin: 'RECIPE',
-      sourceKey: 'carrot|count:none', name: 'Carrots', quantity: 5, unit: null,
+      sourceKey: 'carrot|food', name: 'Carrots', quantity: 5, unit: null,
       section: 'OTHER', mealNames: ['Soup', 'Stew'], isOptional: false,
+      sources: [
+        { recipe: 'Soup', name: 'Carrots', quantity: 2, unit: null }, { recipe: 'Stew', name: 'carrot', quantity: 3, unit: null },
+      ],
     }])
   })
 
   it('converts units within a family before adding', () => {
     expect(merge({ A: [ing('beef', 8, 'oz')], B: [ing('beef', 1, 'lb')] }))
-      .toMatchObject([{ sourceKey: 'beef|weight', quantity: 1.5, unit: 'lb' }])
+      .toMatchObject([{ sourceKey: 'beef|food', quantity: 1.5, unit: 'lb' }])
     expect(merge({ A: [ing('milk', 0.25, 'cup')], B: [ing('milk', 4, 'tbsp')] }))
-      .toMatchObject([{ sourceKey: 'milk|volume', quantity: 0.5, unit: 'cup' }])
+      .toMatchObject([{ sourceKey: 'milk|food', quantity: 0.5, unit: 'cup' }])
   })
 
   it('rounds counted totals up after adding, but not volumes or weights', () => {
-    expect(merge({ A: [ing('beans', 1.5, 'can')], B: [ing('beans', 1.75, 'can')] })).toMatchObject([{ quantity: 4, unit: 'can' }])
+    expect(merge({ A: [ing('black beans', 1.5, 'can')], B: [ing('black beans', 1.75, 'can')] })).toMatchObject([{ quantity: 4, unit: 'can' }])
     expect(merge({ A: [ing('lemon', 0.5)], B: [ing('lemon', 0.5)] })).toMatchObject([{ quantity: 1 }])
     expect(merge({ A: [ing('lemon', 0.5)] })).toMatchObject([{ quantity: 1, unit: null }])
     expect(merge({ A: [ing('rice', 1.5, 'cup'), ing('flour', 62.5, 'g')] }).map(i => i.quantity)).toEqual([1.5, 62.5])
   })
 
-  it('keeps different unit families as separate items', () => {
+  it('makes one item of amounts in different kinds of unit, and keeps them all', () => {
     const items = merge({
       A: [ing('spinach', 2, 'cup')],
       B: [ing('spinach', 1, 'bunch')],
       C: [ing('spinach', 8, 'oz')],
-      D: [ing('spinach', 1, 'bag')],
-      E: [ing('spinach', 1)],
+      D: [ing('spinach', 1, 'cup')],
+      E: [ing('spinach', null)],
     })
-    expect(items.map(i => i.sourceKey)).toEqual([
-      'spinach|volume', 'spinach|count:bunch', 'spinach|weight', 'spinach|count:bag', 'spinach|count:none',
-    ])
+    expect(items).toMatchObject([{ sourceKey: 'spinach|food', quantity: 3, unit: 'cup', mealNames: ['A', 'B', 'C', 'D', 'E'] }])
+    expect(items[0].sources.map(({ quantity, unit }) => [quantity, unit]))
+      .toEqual([[2, 'cup'], [1, 'bunch'], [8, 'oz'], [1, 'cup'], [null, null]])
+  })
+
+  it.each<[string, [string, number | null, string | null][]]>([
+    ['garlic', [['garlic', 2, 'clove'], ['garlic minced', 1, 'tbsp']]],
+    ['avocado', [['1 large avocado - diced', null, null], ['avocado', 1, null], ['Sliced Avocado', null, null]]],
+    ['lime', [['Juice of 1 lime', null, null], ['Fresh lime wedges', null, null]]],
+    ['cucumber', [['~2 cups diced cucumbers', null, null], ['Cucumbers', null, null]]],
+    ['cilantro', [['1 cup finely chopped cilantro', null, null], ['chopped fresh cilantro', null, null]]],
+  ])('makes one item of the reported wordings for %s', (key, names) => {
+    const items = merge(Object.fromEntries(names.map(([name, quantity, unit], i) => [`Recipe ${i}`, [ing(name, quantity, unit)]])))
+    expect(items).toHaveLength(1)
+    expect(items[0]).toMatchObject({ sourceKey: `${key}|food` })
+    expect(items[0].name.toLowerCase().replace(/s$/, '')).toBe(key)
+  })
+
+  it('takes an amount that is part of the name', () => {
+    expect(merge({ A: [ing('Juice of 1 lime', null)], B: [ing('limes', 2)] })).toMatchObject([{ name: 'lime', quantity: 3, unit: null }])
+    expect(merge({ A: [ing('garlic cloves', 3)] })).toMatchObject([{ quantity: 3, unit: 'clove' }])
+  })
+
+  it('keeps words about quality only when every recipe has them', () => {
+    const thighs = ing('boneless skinless chicken thighs', 1, 'lb')
+    expect(merge({ A: [thighs], B: [thighs] })[0].name).toBe('boneless skinless chicken thighs')
+    expect(merge({ A: [thighs], B: [ing('chicken thighs', 1, 'lb')] })).toMatchObject([{ name: 'chicken thighs', quantity: 2 }])
+  })
+
+  it('splits salt and pepper, and leaves out water', () => {
+    expect(merge({ A: [ing('Salt and pepper', null), ing('water', 2, 'cup')], B: [ing('salt', 1, 'tsp')] })
+      .map(item => [item.sourceKey, item.mealNames])).toEqual([['salt|food', ['A', 'B']], ['black pepper|food', ['A']]])
+  })
+
+  it('follows a synonym of a name to itself: the household buys it as such', () => {
+    const recipes = { A: [ing('lemon juice', 2, 'tbsp')], B: [ing('lemons', 1)] }
+    expect(merge(recipes)).toHaveLength(1)
+    expect(merge(recipes, { synonyms: new Map([['lemon juice', 'lemon juice']]) }).map(item => item.sourceKey))
+      .toEqual(['lemon juice|food', 'lemon|food'])
   })
 
   it('keeps different ingredients separate', () => {
@@ -63,15 +102,14 @@ describe('mergeContributions', () => {
 
   it('folds an ingredient without an amount into the item of the same name', () => {
     expect(merge({ A: [ing('olive oil', null)], B: [ing('Olive oil', 2, 'tbsp')] })).toMatchObject([
-      { sourceKey: 'olive oil|volume', quantity: 2, unit: 'tbsp', mealNames: ['B', 'A'] },
+      { sourceKey: 'olive oil|food', quantity: 2, unit: 'tbsp', mealNames: ['A', 'B'] },
     ])
     expect(merge({ A: [ing('salt', 1, 'tsp')], B: [ing('salt', null)] })).toMatchObject([
-      { sourceKey: 'salt|volume', quantity: 1, unit: 'tsp', mealNames: ['A', 'B'] },
+      { sourceKey: 'salt|food', quantity: 1, unit: 'tsp', mealNames: ['A', 'B'] },
     ])
   })
 
-  it('does not fold a counted ingredient or a different name', () => {
-    expect(merge({ A: [ing('spinach', 1)], B: [ing('spinach', 2, 'cup')] })).toHaveLength(2)
+  it('does not fold a different name', () => {
     expect(merge({ A: [ing('oil', null)], B: [ing('olive oil', 2, 'tbsp')] })).toHaveLength(2)
   })
 
@@ -84,7 +122,7 @@ describe('mergeContributions', () => {
   it('applies synonyms before merging and re-derives the section', () => {
     const synonyms = new Map([['scallion', 'green onions']])
     expect(merge({ A: [ing('Scallions', 2)], B: [ing('green onions', 1, null, { section: 'PRODUCE' })] }, { synonyms }))
-      .toMatchObject([{ sourceKey: 'green onion|count:none', name: 'green onions', quantity: 3, section: 'PRODUCE' }])
+      .toMatchObject([{ sourceKey: 'green onion|food', name: 'green onions', quantity: 3, section: 'PRODUCE' }])
   })
 
   it('lets a section override win', () => {
@@ -117,19 +155,19 @@ describe('recurring buys in the merge', () => {
 
   it('adds to a recipe item, which stays RECIPE and becomes required', () => {
     expect(mergeContributions([quiche, eggs], opts)).toMatchObject([
-      { origin: 'RECIPE', sourceKey: 'egg|count:none', quantity: 22, mealNames: ['Quiche', 'Recurring'], isOptional: false },
+      { origin: 'RECIPE', sourceKey: 'egg|food', quantity: 22, mealNames: ['Quiche', 'Recurring'], isOptional: false },
     ])
   })
 
   it('is its own RECURRING item, with the same key, when no recipe needs it', () => {
     expect(mergeContributions([eggs], opts)).toMatchObject([
-      { origin: 'RECURRING', sourceKey: 'egg|count:none', quantity: 18, mealNames: ['Recurring'] },
+      { origin: 'RECURRING', sourceKey: 'egg|food', quantity: 18, mealNames: ['Recurring'] },
     ])
   })
 
-  it('stays separate when the units are incompatible', () => {
+  it('joins the recipes also when its unit cannot be added to theirs', () => {
     const carton = recurringContribution([{ name: 'eggs', quantity: 1, unit: 'carton', section: 'EGGS_DAIRY' }])
-    expect(mergeContributions([quiche, carton], opts).map(i => i.origin)).toEqual(['RECIPE', 'RECURRING'])
+    expect(mergeContributions([quiche, carton], opts)).toMatchObject([{ origin: 'RECIPE', mealNames: ['Quiche', 'Recurring'] }])
   })
 
   it('puts a buy from another store there, even when a recipe needs it too', () => {

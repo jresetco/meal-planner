@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createHash } from 'node:crypto'
-import { contentHash, normalizeIngredients, NORMALIZER_VERSION, parseIngredientLine } from './ingredients'
+import { contentHash, normalizeIngredients, NORMALIZER_VERSION, parseIngredientLine, withLines } from './ingredients'
 import type { NormalizedIngredient } from './types'
 
 const parse = (line: string) => {
@@ -49,7 +49,18 @@ describe('parseIngredientLine', () => {
     ['1 (14.5 oz) can diced tomatoes', 1, 'can', 'diced tomatoes'],
     ['2 14-oz cans black beans', 2, 'can', 'black beans'],
     ['14 oz can tomatoes', 1, 'can', 'tomatoes'],
-    ['1-inch piece ginger', 1, 'piece', 'ginger'],
+    ['1-inch piece ginger', 1, 'knob', 'ginger'],
+    ['1- inch of ginger chopped', 1, 'knob', 'ginger chopped'],
+    ['2 inches ginger', 2, 'knob', 'ginger'],
+    ['2 (1-inch) pieces fresh ginger, sliced', 2, 'knob', 'fresh ginger'],
+    ['1/2 inch piece of peeled ginger', 0.5, 'knob', 'peeled ginger'],
+    ['3 inch cinnamon stick', 3, null, 'inch cinnamon stick'],
+    ['2, 15 oz cans cut green beans, drained', 2, 'can', 'cut green beans'],
+    ['Two 6-ounce cans white meat tuna packed in water, drained', 2, 'can', 'white meat tuna packed in water'],
+    ['4mini or 1 large, thin-skinned cucumber, thinly sliced', 4, null, 'thin-skinned cucumber'],
+    ['Heaping ¼ cup kimchi*, (see note)', 0.25, 'cup', 'kimchi'],
+    ['20 cranks black pepper', 20, 'dash', 'black pepper'],
+    ['1 teaspoon kosher salt or to taste', 1, 'tsp', 'kosher salt'],
     ['2 x 400g tins tomatoes', 2, 'can', 'tomatoes'],
     // names
     ['2 large eggs', 2, null, 'eggs'],
@@ -61,8 +72,35 @@ describe('parseIngredientLine', () => {
     ['cilantro for garnish', null, null, 'cilantro'],
     ['• 2 lemons', 2, null, 'lemons'],
     ['large tortillas', null, null, 'large tortillas'],
+    // about, words and loose amounts
+    ['~2 cups diced cucumbers', 2, 'cup', 'diced cucumbers'],
+    ['~.35 ounce yeast', 0.35, 'oz', 'yeast'],
+    ['about 3 carrots', 3, null, 'carrots'],
+    ['Two cloves garlic', 2, 'clove', 'garlic'],
+    ['Dash nutmeg', 1, 'dash', 'nutmeg'],
+    ['drizzle olive oil', 1, 'drizzle', 'olive oil'],
+    ['scant tablespoon honey', 1, 'tbsp', 'honey'],
+    ['4 6-ounce cod fillets', 4, null, 'cod fillets'],
+    ['1.5 lbs 3 large turnips', 1.5, 'lb', 'turnips'],
+    // numbers that belong to the name
+    ['7 Up', null, null, '7 Up'],
+    ['00 flour', null, null, '00 flour'],
+    ['5 spice powder', null, null, '5 spice powder'],
+    ['2 percent milk', null, null, '2 percent milk'],
+    ['2% milk', null, null, '2% milk'],
+    ['80/20 ground beef', null, null, '80/20 ground beef'],
+    ['1 tsp 5 spice powder', 1, 'tsp', '5 spice powder'],
+    ['2 cups 00 flour', 2, 'cup', '00 flour'],
+    ['1 cup 2 percent milk', 1, 'cup', '2 percent milk'],
   ])('parses %j', (line, quantity, unit, name) => {
     expect(parse(line)).toEqual([quantity, unit, name])
+  })
+
+  it.each([
+    'Please note that the patties need 30 minutes.', 'To Make the Patties', '1x 2x 3x', 'Note: use ripe ones',
+    'Add ½ lb ground beef, ¼ lb ground pork, and the other half of the onion to a large bowl.',
+  ])('finds nothing to buy in %j', line => {
+    expect(parseIngredientLine(line)).toBeNull()
   })
 
   it.each([
@@ -79,6 +117,55 @@ describe('parseIngredientLine', () => {
 
   it.each([[''], ['  '], ['For the sauce:'], ['For the marinade'], ['FOR THE SAUCE'], ['---']])('returns null for %j', line => {
     expect(parseIngredientLine(line)).toBeNull()
+  })
+})
+
+describe('parseIngredientLine, wordings found in real recipes', () => {
+  it.each<[string, number | null, string | null, string]>([
+    ['15 oz black beans drained and rinsed, one can', 1, 'can', 'black beans drained and rinsed'],
+    ['15 oz crushed pineapple 2 cans', 2, 'can', 'crushed pineapple'],
+    ['14 ounces diced tomatoes', 1, 'can', 'diced tomatoes'],
+    ['12 ounces diced tomatoes', 12, 'oz', 'diced tomatoes'],
+    ['50gm/1.8oz smoked trout', 50, 'g', 'smoked trout'],
+    ['4 cod fillets 6 ounces each', 4, null, 'cod fillets'],
+    ['2 cups short-grain rice optional arborio', 2, 'cup', 'short-grain rice'],
+    ['¼ cup reduced sodium, gluten-free tamari', 0.25, 'cup', 'reduced sodium gluten-free tamari'],
+    ['red, yellow and orange bell peppers', null, null, 'red yellow and orange bell peppers'],
+    ['2 cups peas, frozen', 2, 'cup', 'frozen peas'],
+    ['Optional toppings: avocado, sour cream, and lime wedges', null, null, 'avocado, sour cream, and lime wedges'],
+  ])('%s', (line, quantity, unit, name) => {
+    expect(parseIngredientLine(line)).toMatchObject({ quantity, unit, name })
+  })
+
+  it.each(['Topping ideas', 'Soup ingredients', 'This is all you need for the dip'])('leaves out "%s"', line => {
+    expect(parseIngredientLine(line)).toBeNull()
+  })
+
+  it('takes the section from the food, not from the remarks', () => {
+    expect(parseIngredientLine('1 tbsp cornstarch dissolved in 3 tbsp water')?.section).toBe('PANTRY')
+  })
+})
+
+describe('withLines', () => {
+  const ingredient = (name: string, quantity: number | null = null, unit: string | null = null): NormalizedIngredient =>
+    ({ name, quantity, unit, section: 'OTHER', optional: false })
+  const raw = (...lines: string[]) => lines.map(name => ({ name }))
+
+  it('gives every ingredient its own line, also when the AI worded it differently', () => {
+    const lines = raw('Sauce:', '1 (28 oz) can crushed tomatoes', '2 cloves garlic, minced', '3 scallions, sliced')
+    expect(withLines([ingredient('crushed tomatoes', 1, 'can'), ingredient('garlic', 2, 'clove'), ingredient('green onions', 3)], lines))
+      .toMatchObject([
+        { line: '1 (28 oz) can crushed tomatoes', packageOz: 28 }, { line: '2 cloves garlic, minced' }, { line: '3 scallions, sliced' },
+      ])
+  })
+
+  it('uses each line once, and leaves an ingredient without a line when none fits', () => {
+    const result = withLines([ingredient('garlic'), ingredient('garlic'), ingredient('garlic'), ingredient('basil')], raw('1 clove garlic', '2 cloves garlic'))
+    expect(result.map(item => item.line)).toEqual(['1 clove garlic', '2 cloves garlic', undefined, undefined])
+  })
+
+  it('has no lines for structured ingredients', () => {
+    expect(withLines([ingredient('rice', 1, 'cup')], [{ name: 'rice', quantity: 1, unit: 'cup' }])[0].line).toBeUndefined()
   })
 })
 
@@ -103,6 +190,12 @@ describe('normalizeIngredients', () => {
       [1, null, 'Basil', true],
       [null, null, 'Salt', false],
     ])
+  })
+
+  it('drops the title of the lines below it, but keeps a sauce to buy', async () => {
+    const names = async (...lines: string[]) => (await normalizeIngredients(lines)).ingredients.map(({ name }) => name)
+    expect(await names('SAUCE', '2 tbsp soy sauce', '**Stir fry**', '1 lb beef')).toEqual(['soy sauce', 'beef'])
+    expect(await names('chicken', 'salad', 'sauce', 'rice')).toEqual(['chicken', 'salad', 'sauce', 'rice'])
   })
 
   it('ignores malformed data', async () => {

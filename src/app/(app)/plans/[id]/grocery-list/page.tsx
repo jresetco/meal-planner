@@ -18,10 +18,10 @@ import {
   Circle,
   RefreshCw,
   AlertCircle,
-  EyeOff,
   Plus,
   FolderInput,
 } from 'lucide-react'
+import { PantryIcon } from '@/components/household-icons'
 import { cn } from '@/lib/utils'
 import {
   DropdownMenu,
@@ -592,7 +592,7 @@ export default function GroceryListPage() {
             )}
             onClick={() => setView('excluded')}
           >
-            Excluded by pantry ({excludedCategories.reduce((s, c) => s + c.items.length, 0)})
+            <PantryIcon className="mr-1.5 inline h-4 w-4 align-[-0.15em]" />Excluded by pantry ({excludedCategories.reduce((s, c) => s + c.items.length, 0)})
           </button>
         </div>
       )}
@@ -749,7 +749,7 @@ export default function GroceryListPage() {
                             setHideTarget(item)
                           }}
                         >
-                          <EyeOff className="h-4 w-4" />
+                          <PantryIcon className="h-4 w-4" />
                         </button>
                       </div>
                     )

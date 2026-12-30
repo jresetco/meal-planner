@@ -12,13 +12,13 @@ const LOOSE = [
 
 /** Meal, status and something its card shows, in pasted order. */
 const ROWS: [string, string, RegExp][] = [
-  ['Tofu Stir Fry', 'Simple meal', /firm tofu/i],
+  ['Tofu Stir Fry', 'Manual entry', /firm tofu/i],
   ['White Chicken Chili', 'Matched', /White Chicken Chili/],
-  ['Burgers + fries', 'Simple meal', /frozen fries/i],
+  ['Burgers + fries', 'Manual entry', /frozen fries/i],
   ['Sushi Crispy Rice', 'Matched', /Sushi Crispy Rice \(Salmon\)/],
-  ['Salads', 'Simple meal', /salad mix/i],
-  ['Chicken Gyros', 'Simple meal', /pickled onions/i],
-  ['1-pan dumpling bake', 'Simple meal', /frozen dumplings/i],
+  ['Salads', 'Manual entry', /salad mix/i],
+  ['Chicken Gyros', 'Manual entry', /pickled onions/i],
+  ['1-pan dumpling bake', 'Manual entry', /frozen dumplings/i],
   ['Soba Noodles', 'Pick one', /Soba Noodles/],
 ]
 

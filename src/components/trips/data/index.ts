@@ -1,5 +1,7 @@
 export { useAiFailed } from './ai-notice'
 export * from './api'
+export { needsConnection, useIsOffline } from './connection'
+export { createFinishAttempt } from './finish-attempt'
 export * from './hooks'
 export { clearMessage, showError, showMessage, showUndo } from './messages'
 export { request, type ApiFailure, type ApiResult } from './request'

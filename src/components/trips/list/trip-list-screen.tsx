@@ -3,39 +3,66 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
+import { PantryIcon } from '@/components/household-icons'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import type { LeftoverAnswer } from '@/lib/trips/leftovers'
 import { ErrorBlock, LoadingBlock, TripScreen } from '../blocks'
-import { FinishTripDialog } from '../confirm-dialog'
-import { clearMessage, showMessage, useTrip, useTripSync } from '../data'
+import { FinishTripDialog } from '../finish-trip-dialog'
+import { clearMessage, createFinishAttempt, needsConnection, showMessage, useTrip, useTripSync } from '../data'
 import type { Trip } from '../data/types'
 import { SyncNotice } from '../sync-notice'
 import { excludedItems, formatTripDates, stockItems, tripName } from '../trip-view'
 import { useKeepPlace } from '../use-keep-place'
 import { ActiveList, TAB, TAB_LIST } from './active-list'
+import { CheckToastStack } from './check-toast-stack'
 import { ExcludedItems, ListSections } from './list-sections'
 import { listSections, type Row } from './list-view'
+import { PocketLockBar } from './pocket-lock-bar'
 import { StockBlock } from './stock-block'
 import { TripProgress } from './trip-progress'
 import { TripRecipes } from './trip-recipes'
+import { usePocketLock } from './use-pocket-lock'
 
 /** `/trips/[id]`: the grocery list of the active trip, or of a finished one to look at. */
 export function TripListScreen({ id }: { id: string }) {
-  const router = useRouter()
   const store = useTrip(id)
+  const status = store.trip?.status
+  // Also while the trip is loading after a reload.
+  const { isLocked, lock, unlock } = usePocketLock(id, status === undefined || status === 'ACTIVE')
+  return (
+    <>
+      <CurrentScreen id={id} store={store} onLock={lock} />
+      {/* Beside the screens, so that it stays the same bar while they change: a slide goes on, and nothing gets loose. */}
+      {isLocked && <PocketLockBar onUnlock={unlock} />}
+    </>
+  )
+}
+
+function CurrentScreen({ id, store, onLock }: { id: string; store: ReturnType<typeof useTrip>; onLock: () => void }) {
+  const router = useRouter()
   const { trip, error, saving, refresh, finish } = store
   const [isAskingFinish, setIsAskingFinish] = useState(false)
   const [isBusy, setIsBusy] = useState(false)
   /** From the moment the trip is being finished here until this screen is left. */
   const [isFinishing, setIsFinishing] = useState(false)
   const keepPlace = useKeepPlace()
-  const { problem, hasEnded, currentTrip } = useTripSync(store, id, { isPaused: isFinishing, around: keepPlace })
+  const [attempt] = useState(() => createFinishAttempt())
+  const { problem, hasEnded, isFinished, currentTrip } = useTripSync(store, id, { isPaused: isFinishing, around: keepPlace })
   const status = trip?.status
 
   useEffect(() => {
     if (status === 'REVIEW') router.replace(`/trips/${encodeURIComponent(id)}/review`)
   }, [status, id, router])
+
+  // The answer got lost, so this became known by loading the trip.
+  const hasChoices = isFinished && trip !== null && attempt.hasChoicesIn(trip)
+  useEffect(() => {
+    if (!isFinished) return
+    showMessage(hasChoices ? FINISHED_BEFORE : 'Trip finished.')
+    router.push('/')
+  }, [isFinished, hasChoices, router])
 
   // Changes that are still being sent would be lost.
   useEffect(() => {
@@ -65,14 +92,22 @@ export function TripListScreen({ id }: { id: string }) {
     )
   }
 
-  const confirmFinish = async () => {
+  const confirmFinish = async (leftovers: LeftoverAnswer[]) => {
     setIsBusy(true)
     setIsFinishing(true)
-    const result = await finish()
+    const finishId = attempt.idFor(leftovers)
+    const result = await finish(leftovers, finishId)
     setIsBusy(false)
+    if (!result.ok) {
+      setIsFinishing(false)
+      const canGoOn = result.reason === 'leftovers_changed' ||
+        (leftovers.length > 0 && (result.reason === 'network' || result.reason === 'server'))
+      // The dialog stays with the choices made in it, and shows what is left now.
+      if (!canGoOn) setIsAskingFinish(false)
+      return
+    }
     setIsAskingFinish(false)
-    if (!result.ok) return setIsFinishing(false)
-    showMessage('Trip finished.')
+    showMessage(result.data.finishId === finishId ? 'Trip finished.' : FINISHED_BEFORE)
     router.push('/')
   }
 
@@ -87,24 +122,26 @@ export function TripListScreen({ id }: { id: string }) {
           variant="outline"
           data-testid="finish-trip-btn"
           className="max-md:h-11 print:hidden"
-          onClick={() => setIsAskingFinish(true)}
+          onClick={() => needsConnection('Finishing a trip') || setIsAskingFinish(true)}
         >
           Finish trip
         </Button>
       }
-      notice={<SyncNotice problem={problem} />}
+      notice={<><CheckToastStack /><SyncNotice problem={problem} worksOffline /></>}
     >
-      <ActiveList trip={trip} store={store} />
+      <ActiveList trip={trip} store={store} onLock={onLock} />
       <FinishTripDialog
         open={isAskingFinish}
-        tripName={tripName(trip)}
+        trip={trip}
         busy={isBusy}
-        onConfirm={() => void confirmFinish()}
+        onConfirm={leftovers => void confirmFinish(leftovers)}
         onCancel={() => setIsAskingFinish(false)}
       />
     </TripScreen>
   )
 }
+
+const FINISHED_BEFORE = 'Trip finished, with the choices you made before the connection was lost.'
 
 const ownId = (itemId: string) => itemId
 
@@ -151,6 +188,7 @@ function FinishedTrip({ trip, reopen, note, notice }: {
   const excluded = excludedItems(trip)
 
   const tryReopen = async () => {
+    if (needsConnection('Reopening a trip')) return
     setIsBusy(true)
     setRefusal('')
     const result = await reopen()
@@ -168,7 +206,7 @@ function FinishedTrip({ trip, reopen, note, notice }: {
       isCompact
       description={formatTripDates(trip)}
       actions={
-        <Button variant="outline" data-testid="reopen-trip-btn" className="max-md:h-11" disabled={isBusy} onClick={() => void tryReopen()}>
+        <Button variant="outline" data-testid="reopen-trip-btn" className="max-md:h-11 print:hidden" disabled={isBusy} onClick={() => void tryReopen()}>
           {isBusy ? 'Reopening…' : 'Reopen'}
         </Button>
       }
@@ -185,11 +223,13 @@ function FinishedTrip({ trip, reopen, note, notice }: {
         </p>
       )}
       <TripProgress trip={trip} />
-      <TripRecipes lines={trip.lines} />
+      <TripRecipes tripId={trip.id} lines={trip.lines} />
       <Tabs defaultValue="list" className="space-y-4">
         <TabsList className={TAB_LIST}>
           <TabsTrigger value="list" data-testid="tab-active" className={TAB}>List</TabsTrigger>
-          <TabsTrigger value="excluded" data-testid="tab-excluded" className={TAB}>Excluded by pantry ({excluded.length})</TabsTrigger>
+          <TabsTrigger value="excluded" data-testid="tab-excluded" className={TAB}>
+            <PantryIcon className="mr-1.5 h-4 w-4 shrink-0" />Excluded by pantry ({excluded.length})
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="list" className="space-y-4 md:space-y-6">
           <StockBlock rows={stock} />

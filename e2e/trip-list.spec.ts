@@ -1,5 +1,5 @@
 import { buildTrip, finishTrip, isOnList, item, itemById, items, listInOrder } from './pages/data'
-import { checkbox, expectListOrder, itemMenu, moveItem, openList, row } from './pages/screens'
+import { addItem, checkbox, expectListOrder, itemMenu, moveItem, openList, row } from './pages/screens'
 import { expect, test } from './pages/test'
 
 const CHILI = 'White Chicken Chili'
@@ -35,9 +35,7 @@ test('adding, editing, moving and keeping an item', async ({ page, request, db }
   const tripId = await buildTrip(request, CHILI)
   await openList(page, tripId)
 
-  await page.getByTestId('add-item-name').fill('Birthday candles')
-  await page.getByTestId('add-item-qty').fill('2')
-  await page.getByTestId('add-item-btn').click()
+  await addItem(page, 'Birthday candles', '2')
   await expect.poll(async () => (await items(db)).map(entry => entry.name)).toContain('Birthday candles')
   const candles = await item(db, 'Birthday candles')
   expect(candles).toMatchObject({ quantity: 2, origin: 'MANUAL' })

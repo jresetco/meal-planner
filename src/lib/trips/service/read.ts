@@ -1,18 +1,23 @@
 import prisma from '@/lib/db'
 import type { GroceryItem, StoreSection } from '@prisma/client'
+import { listName } from '../food'
 import { canBuildTrip } from '../lifecycle'
 import type { SimpleMealDraft } from '../resolve'
 import type { LooseItem } from '../loose-items'
 import type { SourceHint } from '../parse-lines'
-import { sumAmounts } from '../units'
+import { cookAmount, sumAmounts } from '../units'
 import { orderSections, sortItems } from '../section-order'
-import { ALL_SECTIONS, type NormalizedIngredient, type TripRecipeKind, type TripRecipeStatus, type TripStatus } from '../types'
+import {
+  ALL_SECTIONS, type NormalizedIngredient, type StapleMode, type TripRecipeKind, type TripRecipeStatus, type TripStatus,
+} from '../types'
 import { writtenYieldFor } from '../yield'
 import {
   changeHousehold, invalid, isReady, lineExtras, notFound, ok, readDraft, readIngredients, readLooseItems,
   readOutcomeMemory, type LineOutcome, type Result,
 } from './common'
 import { isExcluded, knownIngredients, lineIngredients } from './list'
+import { loadSynonyms } from './loose'
+import { findSaved, loadInitial, readReviewState } from './review-state'
 
 export interface RecipeChoice {
   id: string
@@ -54,6 +59,21 @@ export interface TripLine {
   ingredients: { name: string; quantity: number | null; unit: string | null; optional: boolean; included: boolean }[]
 }
 
+/** What the list needs to know of the choices: what can be separated again, and what not to ask. */
+export interface MergeChoice {
+  id: string
+  decision: 'MERGE' | 'KEEP_APART'
+  isAlways: boolean
+  fromKey: string
+  toKey: string
+  fromName: string
+  toName: string
+  name: string | null
+  /** The merged row and the one it was merged into. */
+  itemId: string | null
+  intoItemId: string | null
+}
+
 export interface TripDetail {
   id: string
   label: string | null
@@ -63,6 +83,8 @@ export interface TripDetail {
   pastedText: string | null
   pinToPaprika: boolean
   finishedAt: Date | null
+  /** Tells the device that finished the trip that it was its own request. */
+  finishId: string | null
   createdAt: Date
   lines: TripLine[]
   canBuild: boolean
@@ -76,7 +98,17 @@ export interface TripDetail {
     unit: string | null
     section: StoreSection
     ticked: boolean
+    /** It was saved with `setHouseholdItem` from this trip and not changed since, so that can take it back. */
+    canUndo: boolean
   }[]
+  /** Active pantry staples by the food they are (`listName`). `canUndo` as for recurring buys. */
+  staples: { name: string; mode: StapleMode; canUndo: boolean }[]
+  /** Names the lists replace: `from` is normalized. See `listName`. */
+  synonyms: { from: string; to: string }[]
+  /** Choices about merging that hold for this trip, oldest first. */
+  mergeChoices: MergeChoice[]
+  /** Whether the review differs from how the list was first resolved. Null when it can't go back to that. */
+  isEdited: boolean | null
   /**
    * Every row, including hidden (`isHidden`) and excluded-by-pantry (`isStaple`) ones, by section, then
    * unchecked before checked, each A to Z. Null until built.
@@ -99,13 +131,20 @@ export async function getTrip(householdId: string, tripId: string): Promise<Resu
   })
   if (!trip) return notFound('Trip')
 
-  const [candidates, recurring, sectionOrder] = await Promise.all([
+  const [candidates, recurring, sectionOrder, staples, synonyms, mergeChoices, initial] = await Promise.all([
     prisma.recipe.findMany({
       where: { householdId, id: { in: trip.recipes.flatMap(line => line.candidateRecipeIds) } },
     }),
     prisma.recurringGroceryItem.findMany({ where: { householdId, isActive: true }, orderBy: { name: 'asc' } }),
     getSectionOrder(householdId),
+    prisma.pantryStaple.findMany({ where: { householdId, isActive: true }, orderBy: { ingredientName: 'asc' } }),
+    loadSynonyms(prisma, householdId),
+    prisma.itemMergeChoice.findMany({
+      where: { householdId, undoneAt: null, OR: [{ isAlways: true }, { tripId }] }, orderBy: { createdAt: 'asc' },
+    }),
+    trip.status === 'REVIEW' ? loadInitial(prisma, householdId, trip) : null,
   ])
+  const saved = readReviewState(trip.reviewState)
   const choices = new Map(
     candidates.map(r => [r.id, { id: r.id, name: r.name, writtenYield: writtenYieldFor(r) }])
   )
@@ -119,6 +158,7 @@ export async function getTrip(householdId: string, tripId: string): Promise<Resu
     pastedText: trip.pastedText,
     pinToPaprika: trip.pinToPaprika,
     finishedAt: trip.finishedAt,
+    finishId: trip.finishId,
     createdAt: trip.createdAt,
     lines: await Promise.all(trip.recipes.map(async line => {
       const draftSimpleMeal = readDraft(line.draftSimpleMeal)
@@ -156,7 +196,7 @@ export async function getTrip(householdId: string, tripId: string): Promise<Resu
         saveSimpleMeal: line.saveSimpleMeal,
         ingredients: (lineIngredients(line, recipeIngredients)?.ingredients ?? []).map(ing => ({
           name: ing.name,
-          ...sumAmounts([ing]),
+          ...cookAmount(sumAmounts([ing])),
           optional: ing.optional,
           included: !isExcluded(line, ing.name),
         })),
@@ -164,9 +204,24 @@ export async function getTrip(householdId: string, tripId: string): Promise<Resu
     })),
     canBuild: trip.status === 'REVIEW' && canBuildTrip(trip.recipes),
     looseItems: readLooseItems(trip.looseItems),
-    recurringItems: recurring.map(({ id, name, quantity, unit, section }) => ({
-      id, name, quantity, unit, section, ticked: trip.recurringItemIds.includes(id),
+    recurringItems: recurring.map(buy => {
+      const { id, name, quantity, unit, section } = buy
+      return {
+        id, name, quantity, unit, section,
+        ticked: trip.recurringItemIds.includes(id), canUndo: findSaved(saved.buys, buy) !== undefined,
+      }
+    }),
+    staples: staples.map(staple => ({
+      name: listName(staple.ingredientName, synonyms),
+      mode: staple.mode,
+      canUndo: staple.mode === 'ALWAYS_HAVE' && findSaved(saved.staples, staple) !== undefined,
     })),
+    mergeChoices: mergeChoices.map(({ id, decision, isAlways, fromKey, toKey, fromName, toName, name, itemId, intoItemId }) => ({
+      id, isAlways, fromKey, toKey, fromName, toName, name, itemId, intoItemId,
+      decision: decision === 'MERGE' ? 'MERGE' as const : 'KEEP_APART' as const,
+    })),
+    synonyms: [...synonyms].map(([from, to]) => ({ from, to })),
+    isEdited: initial && initial.isEdited,
     items: trip.groceryList && sortItems(trip.groceryList.items, sectionOrder),
     sectionOrder,
   })

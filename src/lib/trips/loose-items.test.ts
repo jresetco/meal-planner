@@ -11,6 +11,8 @@ describe('readAmount', () => {
     ['500g flour', 'flour', 500, 'g'],
     ['2-3 avocados', 'avocados', 3, null],
     ['2 lb 80/20 ground beef', '80/20 ground beef', 2, 'lb'],
+    ['2 bottles 7 Up', '7 Up', 2, 'bottle'],
+    ['5 lemons', 'lemons', 5, null],
     // What describes the item stays, in a form that still matches the plain name.
     ['2 gallons milk (1%)', 'milk (1%)', 2, 'gallon'],
     ['3 cans beans, black', 'beans (black)', 3, 'can'],
@@ -20,6 +22,7 @@ describe('readAmount', () => {
 
   it.each([
     'Eggs', 'Milk (1%)', '2% milk', '7up', '5-hour energy', '80/20 ground beef', 'Yogurt, plain', 'Tofu (firm)',
+    '7 Up', '00 flour', '5 spice powder', '2 percent milk',
     'Frozen pizza (12 inch)', '5 lb bag potatoes', 'Potatoes (5 lb bag)', '2 (28 oz) cans tomatoes',
   ])('leaves "%s" as typed', text => {
     expect(readAmount(text)).toEqual({ name: text, quantity: null, unit: null })

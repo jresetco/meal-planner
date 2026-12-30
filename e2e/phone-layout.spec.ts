@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { buildTrip, finishTrip, item, itemById, items } from './pages/data'
 import { box, capture, expect, PHONE, scrollTo, test } from './pages/phone'
-import { checkbox, expectNoSidewaysScroll, openList, row } from './pages/screens'
+import { checkbox, expectNoSidewaysScroll, openAddPanel, openList, openRecipes, row } from './pages/screens'
 import { MEAL_PLAN } from './support/seed-data'
 
 test.use(PHONE)
@@ -131,7 +131,7 @@ test('a tap anywhere on a row checks it, a tap on its menu does not', async ({ p
   }
 })
 
-test('the add bar and the section heading stay at the top without overlapping', async ({ page, request }, info) => {
+test('the add panel and the section heading stay at the top without overlapping', async ({ page, request }, info) => {
   await openList(page, await buildTrip(request, WEEK))
   const bar = page.locator('[data-sticky-bar]')
   // Tried again, because the heading follows the bar's height a frame later.
@@ -148,12 +148,17 @@ test('the add bar and the section heading stay at the top without overlapping', 
       document.elementFromPoint(120, y)?.closest('[data-testid^="section-heading-"]') !== null, stuck[0].bottom - 6)
     expect(shown).toBe(true)
   }).toPass({ timeout: 2_000 })
-  const third = await page.locator('section[data-section]').nth(2).evaluate(section => (section as HTMLElement).offsetTop)
-  await scrollTo(page, third + 30)
+  await openAddPanel(page, 'item')
+  // Into the section with the most rows: near its end the next one would push its heading away.
+  const produce = await page.locator('section[data-section=PRODUCE]').evaluate(section => {
+    const main = section.closest('main')!
+    return section.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop
+  })
+  await scrollTo(page, produce + 30)
   await check()
   await capture(page, info, 'list-scrolled')
 
-  // The bar grows by the error's line, and the heading moves down with it.
+  // The panel grows by the error's line, and the heading moves down with it.
   await page.getByTestId('add-item-btn').tap()
   await expect(page.getByText('Type an item name first.')).toBeVisible()
   await check()
@@ -162,6 +167,12 @@ test('the add bar and the section heading stay at the top without overlapping', 
   await page.getByTestId('add-item-name').fill('Birthday candles')
   await page.getByTestId('add-item-btn').tap()
   await expect(page.getByText(/^Birthday candles added to/)).toBeVisible()
+
+  // Closed, it takes no room, and the heading goes to the very top.
+  await page.getByTestId('add-close-btn').tap()
+  await expect(bar).toBeHidden()
+  await expect.poll(() => page.locator('[data-testid^="section-heading-"]').evaluateAll(elements =>
+    elements.some(element => Math.abs(element.getBoundingClientRect().top + 1) < 1))).toBe(true)
 })
 
 test('fields are too big for iOS to zoom, and controls big enough for a thumb', async ({ page, request, signedOutPage }, info) => {
@@ -185,6 +196,15 @@ test('fields are too big for iOS to zoom, and controls big enough for a thumb', 
     await expectNoSidewaysScroll(page)
     await capture(page, info, `screen${path.split('/')[1]}`)
   }
+  await openList(page, tripId)
+  await openRecipes(page)
+  for (const kind of ['item', 'meal'] as const) {
+    await openAddPanel(page, kind)
+    expect(await smallFields(page), kind).toEqual([])
+    expect(await smallTargets(page), kind).toEqual([])
+    await expectNoSidewaysScroll(page)
+    await capture(page, info, `add-${kind}`)
+  }
   await page.goto('/universal')
   await page.locator('[data-testid^="universal-edit-"]').first().tap()
   await capture(page, info, 'universal-edit')
@@ -200,25 +220,22 @@ test('fields are too big for iOS to zoom, and controls big enough for a thumb', 
 test.describe('on a computer', () => {
   test.use({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false, deviceScaleFactor: 1 })
 
-  test('the sidebar, the popup menu and the plain add form are as before', async ({ page, request, db }, info) => {
+  test('the sidebar is there, and nothing sticks to the top', async ({ page, request, db }, info) => {
     await openList(page, await buildTrip(request, WEEK))
     await expect(page.getByTestId('bottom-nav')).toBeHidden()
     expect(await box(page.locator('main'))).toEqual({ x: 256, y: 0, width: 1024, height: 800 })
+    await openAddPanel(page, 'item')
     await expect(page.locator('[data-sticky-bar]')).toHaveCSS('position', 'static')
     await expect(page.locator('[data-testid^="section-heading-"]').first()).toHaveCSS('position', 'static')
     await expect(page.getByTestId('add-item-name')).toHaveCSS('font-size', '14px')
     await expect(page.getByTestId('trip-title')).toHaveCSS('font-size', '24px')
 
     const eggs = await item(db, 'eggs')
-    await page.getByTestId(`item-menu-${eggs.id}`).click()
-    await expect(page.getByTestId(`item-hide-${eggs.id}`)).toBeVisible()
-    await expect(page.getByTestId('item-sheet')).toHaveCount(0)
+    await page.getByTestId(`item-hide-${eggs.id}`).scrollIntoViewIfNeeded()
     await capture(page, info, 'desktop-list')
-    await page.keyboard.press('Escape')
     await scrollTo(page, 0)
     await capture(page, info, 'desktop-list-top')
 
-    await page.getByTestId(`item-menu-${eggs.id}`).click()
     await page.getByTestId(`item-hide-${eggs.id}`).click()
     const undo = page.getByTestId('message-undo')
     expect((await box(undo)).height).toBe(36)

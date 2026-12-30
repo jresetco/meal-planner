@@ -5,7 +5,8 @@
  * and "tomatoes" === "tomato". Intentionally conservative — only the final
  * token is singularized, and only when it's long enough that dropping the "s"
  * can't produce a near-empty stem. In a file of its own so that the browser can
- * use it without loading the AI code.
+ * use it without loading the AI code. Trip lists compare foods with `listName`
+ * in `food.ts`, which understands more.
  */
 export function normalizeItemName(raw: string): string {
   let name = raw.toLowerCase().trim()
