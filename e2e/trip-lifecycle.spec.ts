@@ -18,8 +18,12 @@ test('a finished trip is read-only and can be reopened', async ({ page, request,
   await openList(page, tripId)
   await expect(page.getByTestId('finished-note')).toBeVisible()
   await expect(page.getByTestId('finish-trip-btn')).toHaveCount(0)
+  await expect(page.getByTestId('add-open-btn')).toHaveCount(0)
   await expect(page.getByTestId('add-item-name')).toHaveCount(0)
-  await expect(page.locator('[data-testid^="item-menu-"]')).toHaveCount(0)
+  await expect(page.locator('[data-testid^="item-menu-"], [role=toolbar]')).toHaveCount(0)
+  await expect(page.getByTestId('recipe-chip-0')).toBeHidden()
+  await page.getByTestId('recipes-toggle').click()
+  await expect(page.getByTestId('recipe-chip-0')).toHaveText(/^Turkey Taco Skillet\d+ servings$/)
   await expect(page.locator('[data-testid^="item-check-"]:not([disabled])')).toHaveCount(0)
   await expect(page.getByText(/^ground turkey$/i)).toBeVisible()
 

@@ -1,12 +1,13 @@
 /** What the trip API routes share: responses, body parsing and the AI helpers. */
 import { NextResponse } from 'next/server'
-import type { z } from 'zod'
+import { z } from 'zod'
 import { getSimpleModel } from '@/lib/ai/provider'
 import { logger, logValidationFailure } from '@/lib/logger'
 import { createAiBudget } from './ai-budget'
 import { createIngredientNormalizer } from './ai-normalize'
 import { createStructurer } from './ai-structure'
 import { createClassifier } from './classify'
+import { LEFTOVER_CHOICES } from './leftovers'
 import type { AiHelpers, Failure, Result } from './service/common'
 
 const FAILURE_STATUS: Record<Failure['reason'], number> = {
@@ -16,9 +17,29 @@ const FAILURE_STATUS: Record<Failure['reason'], number> = {
   reopen_refused: 409,
   not_buildable: 422,
   needs_confirmation: 409,
+  changed_elsewhere: 409,
+  leftovers_changed: 409,
 }
 
-export const unauthorized = () => NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+const ItemAmountSchema = {
+  quantity: z.number().nullable(),
+  unit: z.string().max(50).nullable(),
+}
+
+/** The choices for the unbought items of a trip that is being finished. */
+export const LeftoversSchema = z.array(z.strictObject({
+  itemId: z.string().min(1).max(100),
+  choice: z.enum(LEFTOVER_CHOICES),
+  // As the user saw them. Not used to change the item.
+  name: z.string().max(1000),
+  ...ItemAmountSchema,
+  shown: z.strictObject(ItemAmountSchema).optional(),
+})).max(1000)
+
+/** Made by the device; see `Settlement`. */
+export const FinishIdSchema = z.string().min(1).max(100).optional()
+
+export const unauthorized =() => NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
 export const invalidInput = () => NextResponse.json({ error: 'Invalid input' }, { status: 400 })
 

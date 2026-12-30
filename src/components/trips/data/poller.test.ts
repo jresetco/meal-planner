@@ -26,6 +26,15 @@ describe('createPoller', () => {
     expect(poll).toHaveBeenCalledTimes(3)
   })
 
+  it('tells of the first failure when the device says as well that it has no connection', async () => {
+    const onProblem = vi.fn()
+    const poller = createPoller(async () => 'failed', onProblem, () => true)
+    poller.start(0)
+    await wait(0)
+    expect(onProblem).toHaveBeenCalledExactlyOnceWith('unreachable')
+    poller.stop()
+  })
+
   it('asks at once on request, without a second timer', async () => {
     const { poll, poller } = setup()
     poller.start()

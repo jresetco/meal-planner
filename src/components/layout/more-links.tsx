@@ -5,6 +5,7 @@ import { ArrowUpDown, ChevronRight, LogOut, Plus, type LucideIcon } from 'lucide
 import { Card } from '@/components/ui/card'
 import { NAV_ICONS } from './icons'
 import { MORE_NAV, PLANNER_NAV, type NavItem } from './nav'
+import { SignOutDialog } from './sign-out-dialog'
 import { useSignOut } from './use-sign-out'
 
 const ICONS: Record<string, LucideIcon> = { ...NAV_ICONS, '/trips/new': Plus, '/settings/section-order': ArrowUpDown }
@@ -14,7 +15,7 @@ const ROW =
 
 /** Every page that has no tab in the bottom navigation. */
 export function MoreLinks() {
-  const signOut = useSignOut()
+  const { signOut, dialog } = useSignOut()
 
   const links = (items: NavItem[]) => (
     <Card className="overflow-hidden">
@@ -50,6 +51,7 @@ export function MoreLinks() {
           Sign out
         </button>
       </Card>
+      <SignOutDialog {...dialog} />
     </div>
   )
 }

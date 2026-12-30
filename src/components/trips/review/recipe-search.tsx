@@ -98,7 +98,7 @@ export function RecipeSearch({ index, line, query, onQueryChange, onPick, resync
           >
             <option value="">Choose a recipe</option>
             {line.candidates.map(choice => <option key={choice.id} value={choice.id}>{choice.name}</option>)}
-            {suggestedMeal && <option value={suggestedMeal.id}>{suggestedMeal.name} (saved simple meal)</option>}
+            {suggestedMeal && <option value={suggestedMeal.id}>{suggestedMeal.name} (saved manual entry)</option>}
           </select>
         </div>
       )}

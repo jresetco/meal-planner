@@ -36,6 +36,24 @@ export interface Store<T> {
    * while a change is being sent: the answer might miss it.
    */
   startSync: () => Sync<T> | null
+  /** Show data saved earlier, unless there is some from the server. */
+  assume: (data: T) => void
+  /** Put in what became known outside of `mutate`. */
+  commit: (change: (data: T) => T) => void
+  /** What `overlay` adds has changed. */
+  touch: () => void
+}
+
+/** What a store needs when some of its changes are sent by something else. */
+export interface StoreOptions<T> {
+  onStart?: () => void
+  onFailure?: (failure: ApiFailure) => void
+  /** Gets everything the server says. */
+  onData?: (data: T) => void
+  /** Changes sent elsewhere, applied to what the server said. Must be pure. */
+  overlay?: (data: T) => T
+  /** Runs before every change, in its turn. A failure takes the place of the change. */
+  before?: () => Promise<ApiFailure | null>
 }
 
 export interface Sync<T> {
@@ -46,14 +64,27 @@ export interface Sync<T> {
 }
 
 /** Failures after which the server may hold something else than what is shown. */
-const NEEDS_RELOAD: ApiFailure['reason'][] = ['network', 'server', 'not_found', 'wrong_status']
+const NEEDS_RELOAD: ApiFailure['reason'][] = ['network', 'server', 'not_found', 'wrong_status', 'leftovers_changed']
+
+/** Runs calls one after another. */
+export function createQueue() {
+  let last: Promise<unknown> = Promise.resolve()
+  return <R>(run: () => Promise<R>): Promise<R> => {
+    const result = last.then(run)
+    last = result.catch(() => undefined)
+    return result
+  }
+}
 
 export function createStore<T>(
   load: () => Promise<ApiResult<T>>,
-  { onStart, onFailure }: { onStart?: () => void; onFailure?: (failure: ApiFailure) => void } = {}
+  { onStart, onFailure, onData, overlay, before }: StoreOptions<T> = {}
 ): Store<T> {
   let server: T | null = null
   let error: ApiFailure | null = null
+  const inOrder = createQueue()
+  /** For each call under way, what was committed since it began: its answer may be older than that. */
+  const underway = new Set<((data: T) => T)[]>()
   let sending = 0
   /** Goes up with every change or sync that begins and every load that ends. */
   let revision = 0
@@ -61,29 +92,38 @@ export function createStore<T>(
   let synced = 0
   let unsent: ((data: T) => T)[] = []
   let state: StoreState<T> = { data: null, error: null, saving: false }
-  let last: Promise<unknown> = Promise.resolve()
   const listeners = new Set<() => void>()
 
   const publish = () => {
-    let data = server
+    let data = server !== null && overlay ? overlay(server) : server
     for (const apply of unsent) data = data === null ? null : apply(data)
     state = { data, error, saving: sending > 0 }
     listeners.forEach(listener => listener())
   }
 
-  const inOrder = <R>(run: () => Promise<R>): Promise<R> => {
-    const result = last.then(run)
-    last = result.catch(() => undefined)
-    return result
+  const setServer = (data: T) => {
+    server = data
+    onData?.(data)
+  }
+
+  /** Runs a call. `take` is for data that its answer brought. */
+  const during = async <R>(call: () => Promise<R>): Promise<{ result: R; take: (data: T) => void }> => {
+    const meanwhile: ((data: T) => T)[] = []
+    underway.add(meanwhile)
+    try {
+      return { result: await call(), take: data => setServer(meanwhile.reduce((current, change) => change(current), data)) }
+    } finally {
+      underway.delete(meanwhile)
+    }
   }
 
   const refresh = () =>
     inOrder(async () => {
-      const before = synced
-      const result = await load()
+      const syncsBefore = synced
+      const { result, take } = await during(load)
       // A sync finished meanwhile. This answer may be older, and the next sync asks only for what is newer than its own.
-      if (synced !== before) return result
-      if (result.ok) server = result.data
+      if (synced !== syncsBefore) return result
+      if (result.ok) take(result.data)
       error = result.ok ? null : result
       revision++
       publish()
@@ -104,8 +144,9 @@ export function createStore<T>(
       if (optimistic) unsent = [...unsent, optimistic]
       publish()
       return inOrder(async () => {
-        const result = await send()
-        if (result.ok && server !== null) server = commit(server, result.data)
+        const failure = await before?.()
+        const { result, take } = await during(async () => failure ?? (await send()))
+        if (result.ok && server !== null) take(commit(server, result.data))
         unsent = unsent.filter(change => change !== optimistic)
         sending--
         publish()
@@ -125,7 +166,7 @@ export function createStore<T>(
         isCurrent,
         apply(data) {
           if (!isCurrent()) return false
-          server = data
+          setServer(data)
           error = null
           revision++
           synced++
@@ -134,5 +175,17 @@ export function createStore<T>(
         },
       }
     },
+    assume(data) {
+      if (server !== null) return
+      server = data
+      publish()
+    },
+    commit(change) {
+      revision++
+      for (const meanwhile of underway) meanwhile.push(change)
+      if (server !== null) setServer(change(server))
+      publish()
+    },
+    touch: publish,
   }
 }

@@ -2,17 +2,19 @@ import { normalizeItemName } from '@/lib/ai/grocery-generator'
 import prisma from '@/lib/db'
 import { Prisma, type Recipe, type SimpleMeal, type TripRecipe } from '@prisma/client'
 import { buildUniversalItems, deriveItems } from '../compose'
-import { contentHash, normalizeIngredients, type AiNormalize } from '../ingredients'
+import { listName } from '../food'
+import { contentHash, normalizeIngredients, withLines, type AiNormalize } from '../ingredients'
 import type { Contribution } from '../merge'
-import { reconcileDerivedItems, type ExistingItem } from '../reconcile'
+import { reconcileDerivedItems, type CarriedState, type ExistingItem } from '../reconcile'
 import { scaleIngredients, scaleRecipe } from '../scale'
 import { normalizeName } from '../similarity'
 import type { ListItemDraft, NormalizedIngredient } from '../types'
 import {
-  findTrip, isReady, lineExtras, readDraft, readIngredients, readLooseItems, readOutcomeMemory, toJson, touchTrip,
+  findTrip, isReady, lineExtras, readDraft, readIngredients, readLooseItems, readOutcomeMemory, readSources, toJson, touchTrip,
   type Db,
 } from './common'
-import { loadSectionOverrides } from './loose'
+import { loadSectionOverrides, loadSynonyms } from './loose'
+import { restoreMerges } from './merge-rows'
 
 interface Normalized {
   /** Content hash of the recipe ingredients these were read from. */
@@ -195,7 +197,7 @@ async function loadContributions(
           data: { normalizedHash: normalized.hash, normalizedIngredients: toJson(normalized.ingredients) },
         })
       }
-      recipeIngredients = normalized.ingredients
+      recipeIngredients = withLines(normalized.ingredients, recipe.ingredients)
     }
     const meal = lineIngredients(line, recipeIngredients)
     if (!meal) continue
@@ -208,7 +210,10 @@ async function loadContributions(
   return contributions
 }
 
-function rowData(groceryListId: string, item: Omit<ListItemDraft, 'universalItemId'> & { universalItemId?: string | null }) {
+function rowData(
+  groceryListId: string,
+  item: Omit<ListItemDraft, 'universalItemId'> & { universalItemId?: string | null; carried?: CarriedState }
+) {
   return {
     groceryListId,
     origin: item.origin,
@@ -223,6 +228,8 @@ function rowData(groceryListId: string, item: Omit<ListItemDraft, 'universalItem
     stockCheck: item.stockCheck,
     ...(item.origin !== 'UNIVERSAL' && { derivedQuantity: item.quantity, derivedUnit: item.unit }),
     universalItemId: item.universalItemId ?? null,
+    ...(item.sources && { sources: toJson(item.sources) }),
+    ...item.carried,
   }
 }
 
@@ -253,18 +260,16 @@ export async function writeDerivedItems(
       item.recurringItemId === buy.id || normalizeItemName(item.name) === normalizeItemName(buy.name))
     return pasted?.quantity === undefined ? buy : { ...buy, quantity: pasted.quantity, unit: pasted.unit ?? null }
   })
-  const synonyms = await tx.ingredientSynonym.findMany({ where: { householdId } })
   const staples = await tx.pantryStaple.findMany({ where: { householdId, isActive: true } })
-  const synonymMap = new Map(synonyms.map(s => [normalizeItemName(s.fromName), s.toName]))
-  const sectionOverrides = await loadSectionOverrides(tx, householdId)
+  const synonyms = await loadSynonyms(tx, householdId)
+  const sectionOverrides = await loadSectionOverrides(tx, householdId, synonyms)
   // Sections chosen for this trip win on its list, without changing what the household saved.
   for (const item of pastedBuys) {
     if (!item.isSectionChosen) continue
-    const name = normalizeItemName(item.name)
-    sectionOverrides.set(normalizeItemName(synonymMap.get(name) ?? name), item.section)
+    sectionOverrides.set(listName(item.name, synonyms), item.section)
   }
   const derived = deriveItems(recipes, recurring, {
-    synonyms: synonymMap,
+    synonyms,
     sectionOverrides,
     staples,
   })
@@ -274,15 +279,24 @@ export async function writeDerivedItems(
     listId = (await tx.groceryList.create({ data: {} })).id
     await tx.shoppingTrip.update({ where: { id: tripId }, data: { groceryListId: listId } })
   }
-  const existing = (await tx.groceryItem.findMany({
+  const rows = await tx.groceryItem.findMany({
     where: { groceryListId: listId, origin: { in: ['RECIPE', 'RECURRING'] } },
-  })) as ExistingItem[]
-  const { create, update, remove } = reconcileDerivedItems(existing, derived)
+    orderBy: { createdAt: 'asc' },
+  })
+  const existing = rows.map(row => ({ ...row, sources: readSources(row.sources) }) as ExistingItem)
+  const { create, update, remove, replacedBy } = reconcileDerivedItems(existing, derived, synonyms)
+  // What was merged into a row that is now part of another follows it there.
+  for (const [id, keeperId] of replacedBy) {
+    await tx.groceryItem.updateMany({ where: { groceryListId: listId, mergedIntoId: id }, data: { mergedIntoId: keeperId } })
+  }
   if (remove.length > 0) await tx.groceryItem.deleteMany({ where: { groceryListId: listId, id: { in: remove } } })
-  for (const { id, data } of update) await tx.groceryItem.update({ where: { id }, data })
+  for (const { id, data: { sources, ...data } } of update) {
+    await tx.groceryItem.update({ where: { id }, data: { ...data, ...(sources && { sources: toJson(sources) }) } })
+  }
   if (create.length > 0) {
     await tx.groceryItem.createMany({ data: create.map(item => rowData(listId, item)) })
   }
+  await restoreMerges(tx, householdId, tripId, listId, synonyms)
   await touchTrip(tx, tripId)
 }
 
@@ -313,7 +327,10 @@ export async function syncUniversalRows(tx: Db, householdId: string): Promise<vo
     ) continue
     await tx.groceryItem.update({
       where: { id: row.id },
-      data: { name, quantity, unit, section, isChecked: isBought, ...(isBought ? {} : { checkedByUserId: null }) },
+      data: {
+        name, quantity, unit, section, isChecked: isBought, ...(isBought ? {} : { checkedByUserId: null }),
+        ...(row.isChecked !== isBought && { checkChangedAt: new Date(), checkChangedOn: null }),
+      },
     })
   }
 

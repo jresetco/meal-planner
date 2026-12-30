@@ -12,7 +12,6 @@ export function MessageArea({ children }: {
   /** Stays above the message, such as `<SyncNotice />`. */
   children?: ReactNode
 }) {
-  const message = useSyncExternalStore(subscribeToMessage, getMessage, () => null)
   return (
     <div
       role="status"
@@ -21,36 +20,51 @@ export function MessageArea({ children }: {
       className="pointer-events-none fixed inset-x-0 bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-50 flex flex-col items-center gap-2 px-3 max-md:in-[body:has([data-bottom-bar])]:bottom-[calc(9rem+env(safe-area-inset-bottom))] md:bottom-20 print:hidden"
     >
       {children}
-      {message && (
-        <div
-          key={message.id}
-          data-testid="message"
-          role={message.tone === 'error' ? 'alert' : undefined}
-          className={cn(
-            'pointer-events-auto flex max-w-lg items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-white shadow-lg',
-            message.tone === 'error' ? 'bg-red-800' : 'bg-gray-900'
-          )}
-        >
-          <span className="min-w-0 break-words">{message.text}</span>
-          {message.undo && (
-            <button
-              type="button"
-              data-testid="message-undo"
-              className={cn(BUTTON, 'border border-white/60')}
-              onClick={() => {
-                const { undo } = message
-                clearMessage()
-                undo?.()
-              }}
-            >
-              Undo
-            </button>
-          )}
-          <button type="button" aria-label="Dismiss" className={BUTTON} onClick={clearMessage}>
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+      <MessageCard testId="message" />
+    </div>
+  )
+}
+
+/** The current message at the bottom of a dialog that scrolls, which covers the one of the page. */
+export function DialogMessage() {
+  return (
+    <div className="pointer-events-none sticky bottom-0 z-10 flex justify-center empty:hidden">
+      <MessageCard testId="dialog-message" />
+    </div>
+  )
+}
+
+function MessageCard({ testId }: { testId: string }) {
+  const message = useSyncExternalStore(subscribeToMessage, getMessage, () => null)
+  if (!message) return null
+  return (
+    <div
+      key={message.id}
+      data-testid={testId}
+      role={message.tone === 'error' ? 'alert' : undefined}
+      className={cn(
+        'pointer-events-auto flex max-w-lg items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium text-white shadow-lg',
+        message.tone === 'error' ? 'bg-red-800' : 'bg-gray-900'
       )}
+    >
+      <span className="min-w-0 break-words">{message.text}</span>
+      {message.undo && (
+        <button
+          type="button"
+          data-testid="message-undo"
+          className={cn(BUTTON, 'border border-white/60')}
+          onClick={() => {
+            const { undo } = message
+            clearMessage()
+            undo?.()
+          }}
+        >
+          Undo
+        </button>
+      )}
+      <button type="button" aria-label="Dismiss" className={BUTTON} onClick={clearMessage}>
+        <X className="h-4 w-4" />
+      </button>
     </div>
   )
 }

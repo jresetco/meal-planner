@@ -52,6 +52,12 @@ Phase 1.5, mobile:
 - A trip holds the pasted text, its resolved recipes, an optional label and date range, and one grocery list. It stands alone from `MealPlan`. `[P1-D1]`
 - One trip is active at a time. Building a new trip finishes the active one after a confirmation. `[P1-D2]`
 - A finished trip is read-only and can be reopened. `[P1-D1]` **Proposed, not yet confirmed:** reopening is allowed only when no trip is active.
+- **Confirmed 2026-12-29:** finishing a trip lists its unbought items, each with a choice: Leave off, Add to universal list, I bought it, Add to pantry staples, Add to recurring buys. One control sets all. The same question comes up when building a new trip finishes the active one. Preselected: Leave off for recipe items and recurring buys, Add to universal list for items typed by hand, and Keep for next trip for universal items, which offer only that and I bought it.
+- **Proposed, not yet confirmed:** the choices are saved together with the finish. When the unbought items have changed since the dialog showed them, nothing is saved and the dialog asks again, with the choices kept. Without unbought items the dialog is the short one from before.
+- **Proposed, not yet confirmed:** unanswered "Check you have" items count as unbought, with Leave off preselected. Items merged by hand get one choice, and one with a universal item in it counts as universal. For a "Check you have" item, adding to pantry staples reads "Always have it, stop asking", and the control for all items skips it.
+- **Proposed, not yet confirmed:** when the connection is lost while finishing, sending the same finish again is safe, and the trip then reads as finished here. Choices changed after the first try don't count if the first try was saved, and the app says so. An item whose amount has two parts is saved with its own amount only, which the dialog shows.
+- **Proposed, not yet confirmed:** when a new trip starts, what is added to the universal list or recurring buys is on its list, and a new pantry staple is left off it.
+- **Proposed, not yet confirmed:** reopening a trip takes back the universal items its finish added, unless someone bought or changed them since. Items marked as bought, pantry staples and recurring buys stay.
 - **Proposed, not yet confirmed:** a trip between paste and build has status `REVIEW`. A household has at most one; pasting again replaces it. This is storage for the review screen, and it is separate from the "drafts" feature, which stays out of scope `[OOS-3]`.
 - Carry-over: only unbought universal items appear on the next trip. Recipe items end with their trip. Recurring buys are chosen fresh each time. `[P1-D4]`
 
@@ -69,6 +75,10 @@ Phase 1.5, mobile:
 - **Confirmed 2026-12-29 (prototype feedback):** every line on the review screen can be switched to another outcome, whatever the app resolved: a Paprika recipe, a simple meal, or a recipe link. Choosing Paprika recipe opens a search over the household's recipes, pre-filled with the meal name. Switching away and back keeps what was entered for the other outcome.
 - **Confirmed 2026-12-29:** a simple meal has a "Save for future meals" checkbox, ticked by default. Unticked, the meal is used for this trip only and the saved simple meals are not added to or changed. This replaces the earlier proposal that newly listed ingredients always replace a saved meal's.
 - **Confirmed 2026-12-29:** the review screen shows each meal's ingredients as a checklist. **Proposed, not yet confirmed:** unticking an ingredient leaves it off this trip's list (for things already in the house); it is not removed from the recipe or the saved meal.
+- **Confirmed 2026-12-29 (feedback on the live app):** each meal's ingredient list has one check-all / uncheck-all box, and an "Add ingredient" button at the bottom, also for Paprika recipes. An added ingredient is for this trip only and is never written to the recipe or to Paprika.
+- **Confirmed 2026-12-29:** every ingredient has "Add to pantry" (saves an always-have pantry staple) and "Add to recurring buys" buttons. Each idea has one icon, used everywhere it appears in the app: a cabinet for the pantry, circling arrows for recurring buys. All trip icons are in `src/components/trips/icons.tsx`.
+- **Confirmed 2026-12-29:** the review screen has "Discard edits". **Proposed, not yet confirmed:** after a confirmation it returns the review to how the app first read the pasted list; pantry staples and recurring buys already saved stay saved.
+- **Confirmed 2026-12-29:** removing a recipe or meal uses a trash icon. The X stays for closing messages and removing single ingredients or items.
 - **Confirmed 2026-12-29:** the review screen is laid out for scanning: a one-line summary of how the lines resolved, lines that need attention marked clearly, one card per meal with the outcome control and servings beside the name, and the Build action always visible.
 
 ### Servings
@@ -79,6 +89,8 @@ Phase 1.5, mobile:
 ### Simple meals
 
 - A saved simple meal is a name plus a flat ingredient list. The AI drafts it the first time, the owner edits it on the review screen, and later matches reuse the saved version. The planner's component library is not used. `[P1-F5]`
+- **Confirmed 2026-12-29:** the screens call this outcome "Manual entry", and the saved ones "Saved meals". "Simple meal" stays the name in the code. Ingredients can be typed or pasted several lines at a time.
+- **Confirmed 2026-12-29:** a new trip's start date is today and can be changed.
 
 ### Building and rebuilding the list
 
@@ -91,6 +103,11 @@ Phase 1.5, mobile:
 - **Confirmed 2026-12-28:** removing a recipe from a trip removes the unchecked items only that recipe needed, edited or not. Items already checked off stay on the list, marked "no longer needed".
 - **Proposed, not yet confirmed:** existing behavior carries over to trip lists: ingredient synonyms, permanent section moves, the Asian Store section, optional tags, and the excluded-by-pantry tab.
 - Editing an item's name and amount is added. `[P1-A1]`
+- **Confirmed 2026-12-29, replaces the source key above:** items are matched by food. "Garlic minced" and "3 garlic cloves" are one item, and match a pantry staple of the same food. The rules are fixed word lists, with no AI. A word the lists don't know keeps two items apart.
+- **Confirmed 2026-12-29:** when two items are probably the same (yellow onion, onion), the list asks once and remembers the answer.
+- **Confirmed 2026-12-29:** two items can be merged by hand, for this trip or always, and separated again. Every recipe and its own amount stay visible. The original wordings are stored to improve the rules later.
+- **Confirmed 2026-12-29:** produce and common packages show the amount to pick up in the store first (2 medium), with the recipes' amounts below (3 cups). Meat stays in weight. A food without a known size keeps the recipes' amount, and an amount the user typed always wins.
+- **Confirmed 2026-12-29:** on wide screens each item's actions are icons in its row; on narrower ones they stay in the "..." menu. The trip's recipes are folded by default, beside one "Add" button for items and meals.
 
 ### Recurring buys, universal list, pantry
 
@@ -101,7 +118,7 @@ Phase 1.5, mobile:
 ### Navigation
 
 - Trips are the home page. The planner pages stay visible lower in the nav under a Planner group. Nothing is deleted or hidden, and existing plan-based grocery lists are untouched. `[P1-N1]` `[OOS-7]`
-- **Proposed, not yet confirmed:** the main nav items are Trips, Universal list, Recipes, Simple meals, Settings.
+- **Proposed, not yet confirmed:** the main nav items are Trips, Universal list, Recipes, Saved meals, Settings.
 
 ### Paprika write features (slices 1b and 1c)
 
@@ -113,10 +130,15 @@ Phase 1.5, mobile:
 
 - Two shoppers on the same active trip, synced by polling within a few seconds. The second person signs in with their own email on the allowlist. `[P15-1]`
 - **Confirmed 2026-12-28:** each allowlisted email gets its own user record as part of Phase 1.5, so the list can show who checked an item. Today `src/lib/auth.ts` gives every signed-in person the same default user ID.
-- Browser-based with an offline-capable trip list: a service worker and a local cache. Check-offs and adds work offline and sync on reconnect. Add to Home Screen is optional, and recommended on iPhone because Safari can clear a site's cached data after about a week without a visit (to be verified against current Apple documentation at build time). `[P15-2]`
+- Browser-based with an offline-capable trip list: a service worker and a local cache. **Confirmed 2026-12-29:** everything done to an item (check off, add, edit, move, hide) works offline and is sent on reconnect; meals, merging, pantry staples, recurring buys and the review need a connection. The last check-off wins by the time it was made. An offline edit never replaces what someone else changed meanwhile; it is listed as not saved. Add to Home Screen is optional, and recommended on iPhone because Safari can clear a site's cached data after about a week without a visit (to be verified against current Apple documentation at build time). `[P15-2]`
 - The sign-in email gains a short code that can be typed in, because an iPhone Home Screen app keeps cookies separate from Safari. `[P15-3]`
 - One custom section order, set by dragging in settings. Checked items drop to the bottom of their section. Other-store sections are grouped last. `[P15-4]`
 - **Confirmed 2026-12-28:** within a section, unchecked items are in alphabetical order, and checked items follow at the bottom, also alphabetical.
+- **Confirmed 2026-12-29:** a switch on the active list keeps the phone's screen on, and the phone remembers it. It works while the list is open and in front. A browser that can't do it, or a phone that refuses, for example at low battery, is shown as such.
+- **Confirmed 2026-12-29:** the list can be locked for the pocket. It stays readable and scrolls, taps do nothing, and a slide unlocks it. The lock survives a reload. A web page can't lock the phone itself, or block the side button and the system's own gestures. **Proposed, not yet confirmed:** the lock leaves the screen-on switch as it is.
+- **Confirmed 2026-12-29:** checked items can be hidden, with their count on the button. The device remembers it.
+- **Confirmed 2026-12-29:** the last three items checked or unchecked on this device show for about five seconds, newest on top, each with Undo.
+- **Proposed, not yet confirmed:** hiding checked items and these notifications also work on a computer; the screen-on switch and the lock are for phones and tablets.
 - Phone layouts for the active trip list, universal list, sign-in, and bottom nav. New-trip paste and review, recipes, settings, and the planner stay desktop-first. `[P15-5]`
 
 ### Data model
@@ -124,7 +146,7 @@ Phase 1.5, mobile:
 **Proposed, not yet confirmed** (names and fields; the entities themselves follow from the decisions above).
 
 New models:
-- `ShoppingTrip`: household, label, start and end dates, status (`REVIEW`, `ACTIVE`, `FINISHED`), pasted text, pin-to-Paprika flag, finished-at, the recurring buys ticked for the trip, the loose items from the paste with each one's choice, and a unique `groceryListId`.
+- `ShoppingTrip`: household, label, start and end dates, status (`REVIEW`, `ACTIVE`, `FINISHED`), pasted text, pin-to-Paprika flag, finished-at, the recurring buys ticked for the trip, the loose items from the paste with each one's choice, the universal items its finish added (`finishAdded`, nullable), the id the finishing device gave its request (`finishId`, nullable), and a unique `groceryListId`.
 - `TripRecipe`: trip, position, source line, kind (`RECIPE`, `SIMPLE_MEAL`, `UNRESOLVED`), status (`MATCHED`, `NEEDS_PICK`, `UNMATCHED`), confidence, linked recipe or simple meal, an unsaved simple-meal draft, candidate recipe IDs, chosen servings, source URL, a source hint, extra items listed under the meal, the normalized ingredients this trip uses for the recipe, a save-for-future flag, the ingredients left off for this trip, and what was entered for the line's other outcomes.
 - `SimpleMeal`: household, name, normalized name (unique per household), ingredients, default servings.
 - `UniversalItem`: household, name, amount, unit, section, source (`manual` or `api`), bought-at, bought-on-trip.
@@ -138,6 +160,8 @@ Changes to existing models, all additive with defaults:
 - `MealSettings`: section order.
 - `Recipe`: raw yield text.
 - `StoreSection` gains a `COSTCO` value.
+
+Added 2026-12-29, also additive: models `SavedItemChange` (changes already received from a device) and `ItemMergeChoice` (merges and "keep apart" answers); on `GroceryItem` the amounts per recipe, the item it was merged into, and when and on which device it was last checked; on `ShoppingTrip` the state "Discard edits" returns to. After a release with these has rows, roll back the code but keep the schema.
 
 Merging this work and deploying applies the schema to the production database automatically, so the schema diff needs review before any merge.
 

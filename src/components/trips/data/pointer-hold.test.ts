@@ -11,13 +11,16 @@ function setup() {
   const hold = createPointerHold(target)
   const fire = (type: string, pointerId = 1, isPrimary = pointerId === 1) =>
     target.dispatchEvent(Object.assign(new Event(type), { pointerId, isPrimary }))
+  /** `fingers` are left on the screen. */
+  const touch = (type: string, fingers: number) =>
+    target.dispatchEvent(Object.assign(new Event(type), { touches: Array(fingers) }))
   /** Whether a change that arrives now has been let through. */
   const arrive = () => {
     const change = { isThrough: false }
     void hold.untilFree().then(() => { change.isThrough = true })
     return change
   }
-  return { hold, fire, arrive }
+  return { hold, fire, touch, arrive }
 }
 
 describe('createPointerHold', () => {
@@ -77,6 +80,58 @@ describe('createPointerHold', () => {
     const next = arrive()
     await wait(400)
     expect(next.isThrough).toBe(true)
+  })
+
+  it.each(['touchend', 'touchcancel'])('holds on while a finger scrolls, which cancels its pointer, until %s', async type => {
+    const { fire, touch, arrive } = setup()
+    fire('pointerdown')
+    touch('touchstart', 1)
+    fire('pointercancel')
+    const change = arrive()
+    await wait(3_000)
+    expect(change.isThrough).toBe(false)
+    touch(type, 0)
+    await wait(250)
+    expect(change.isThrough).toBe(false)
+    await wait(150)
+    expect(change.isThrough).toBe(true)
+  })
+
+  it('forgets a scrolling finger that left unseen with the next touch', async () => {
+    const { fire, touch, arrive } = setup()
+    fire('pointerdown')
+    touch('touchstart', 1)
+    fire('pointercancel')
+    fire('pointerdown', 7, true)
+    touch('touchstart', 1)
+    fire('pointerup', 7, true)
+    touch('touchend', 0)
+    const change = arrive()
+    await wait(400)
+    expect(change.isThrough).toBe(true)
+  })
+
+  it('can wait for a longer pause, for as long as it takes, and ends when it is stopped', async () => {
+    const { hold, fire } = setup()
+    let through = 0
+    const wanted = { afterMs: 1_500, longestMs: Infinity }
+    fire('pointerdown')
+    void hold.untilFree(wanted).then(() => through++)
+    await wait(20_000)
+    fire('pointerup')
+    await wait(1_000)
+    fire('pointerdown')
+    fire('pointerup')
+    await wait(1_400)
+    expect(through).toBe(0)
+    await wait(200)
+    expect(through).toBe(1)
+
+    fire('pointerdown')
+    void hold.untilFree(wanted).then(() => through++)
+    hold.stop()
+    await wait(100)
+    expect(through).toBe(2)
   })
 
   it('stops listening', async () => {

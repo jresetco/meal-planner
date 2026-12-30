@@ -1,8 +1,10 @@
 import { NextRequest } from 'next/server'
 import { z } from 'zod'
 import { StoreSection } from '@prisma/client'
+import { accountId } from '@/lib/account-id'
 import { auth } from '@/lib/auth'
 import { readBody, resultResponse, serverError, unauthorized } from '@/lib/trips/http'
+import { readSentChange, SentChangeSchema } from '@/lib/trips/sent-change'
 import { removeItem, updateItem } from '@/lib/trips/service'
 
 const ROUTE = '/api/trips/[id]/items/[itemId]'
@@ -17,6 +19,7 @@ const UpdateItemSchema = z.object({
   isHidden: z.boolean().optional(),
   alwaysHide: z.boolean().optional(),
   keepUntilBought: z.literal(true).optional(),
+  sent: SentChangeSchema.optional(),
 })
 
 // PATCH /api/trips/[id]/items/[itemId] - Change an item on the active trip's list
@@ -34,7 +37,10 @@ export async function PATCH(
     if (body.response) return body.response
 
     const { householdId, id: userId } = session.user
-    return resultResponse(await updateItem(householdId, id, itemId, body.data, userId))
+    const { sent: received, ...change } = body.data
+    const sent = readSentChange(received, accountId(session))
+    if (sent === null) return unauthorized()
+    return resultResponse(await updateItem(householdId, id, itemId, change, userId, sent))
   } catch (error) {
     return serverError(ROUTE, error)
   }

@@ -3,8 +3,8 @@ import { applyStaples, buildUniversalItems, deriveItems } from './compose'
 import type { DerivedItem } from './types'
 
 const derived = (overrides: Partial<DerivedItem> = {}): DerivedItem => ({
-  origin: 'RECIPE', sourceKey: 'egg|count:none', name: 'Eggs', quantity: 4, unit: null, section: 'EGGS_DAIRY',
-  mealNames: ['Quiche'], isOptional: false, ...overrides,
+  origin: 'RECIPE', sourceKey: 'egg|food', name: 'Eggs', quantity: 4, unit: null, section: 'EGGS_DAIRY',
+  mealNames: ['Quiche'], isOptional: false, sources: [], ...overrides,
 })
 
 describe('applyStaples', () => {
@@ -13,6 +13,15 @@ describe('applyStaples', () => {
   it('excludes ALWAYS_HAVE staples and asks about CHECK_FIRST ones', () => {
     expect(apply({ ingredientName: 'egg', mode: 'ALWAYS_HAVE' })).toMatchObject({ isStaple: true, stockCheck: 'NONE' })
     expect(apply({ ingredientName: 'EGGS', mode: 'CHECK_FIRST' })).toMatchObject({ isStaple: false, stockCheck: 'PENDING' })
+  })
+
+  it('matches other wordings of the food, also in staples saved earlier', () => {
+    expect(apply({ ingredientName: 'large eggs, beaten', mode: 'ALWAYS_HAVE' }).isStaple).toBe(true)
+  })
+
+  it('follows the synonyms', () => {
+    const synonyms = new Map([['hen fruit', 'eggs']])
+    expect(applyStaples([derived()], [{ ingredientName: 'hen fruit', mode: 'ALWAYS_HAVE' }], synonyms)[0].isStaple).toBe(true)
   })
 
   it('matches whole names only', () => {

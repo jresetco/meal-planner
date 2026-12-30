@@ -4,10 +4,10 @@ import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { formatAmount } from '../amounts'
 import type { TripItem } from '../data/types'
-import { NeedsMoreTag } from './item-row'
-import { itemSource, type Row } from './list-view'
+import { ItemAmount, NeedsMoreTag } from './item-row'
+import { ItemSource } from './item-source'
+import type { Row } from './list-view'
 
 /** "Check you have": staples to look for at home before buying them. Starts collapsed. */
 export function StockBlock({ rows, onAnswer }: {
@@ -38,10 +38,10 @@ export function StockBlock({ rows, onAnswer }: {
           {rows.map(({ key, item }) => (
             <li key={key} className="flex flex-wrap items-center gap-2 border-t border-blue-200 px-4 py-2">
               <div className="min-w-0 flex-1 basis-40">
-                <span className="break-words">{item.name}</span>{' '}
-                <span className="text-sm text-muted-foreground">{formatAmount(item.quantity, item.unit)}</span>
+                <span className="inline-block break-words first-letter:uppercase">{item.name}</span>{' '}
+                <ItemAmount item={item} className="text-sm text-muted-foreground" />
                 <div className="break-words text-sm text-muted-foreground">
-                  {itemSource(item)} {item.needsMore && <NeedsMoreTag item={item} />}
+                  <ItemSource item={item} /> {item.needsMore && <NeedsMoreTag item={item} />}
                 </div>
               </div>
               {onAnswer && (

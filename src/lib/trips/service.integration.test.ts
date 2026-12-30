@@ -154,7 +154,10 @@ describe('rebuild', () => {
     // More servings raise the need of an item the shopper edited.
     const scaled = await updateLine(removed, 'White Chicken Chili', { servings: 12 })
     expect(itemNamed(scaled, 'chicken broth')).toMatchObject({ quantity: 8, unit: 'cup' })
-    expect(itemNamed(scaled, 'Garlic bulb')).toMatchObject({ quantity: 1, needsMore: true, derivedQuantity: 6 })
+    // One bulb has the 6 cloves too, but not 18.
+    expect(itemNamed(scaled, 'Garlic bulb')).toMatchObject({ quantity: 1, needsMore: false, derivedQuantity: 6 })
+    const crowd = await updateLine(removed, 'White Chicken Chili', { servings: 36 })
+    expect(itemNamed(crowd, 'Garlic bulb')).toMatchObject({ quantity: 1, needsMore: true, derivedQuantity: 18 })
   })
 
   it('keeps the item names of the first build when the AI is back', async () => {
@@ -250,6 +253,108 @@ describe('lines', () => {
     expect(await service.listSimpleMeals(home)).toEqual([])
     must(await service.finishTrip(home, trip.id))
     expect((await paste('Breakfast night')).lines[0].status).toBe('UNMATCHED')
+  })
+})
+
+describe('the review page\'s buttons', () => {
+  const setItem = async (trip: TripDetail, input: service.HouseholdItemInput) =>
+    must(await service.setHouseholdItem(home, trip.id, input))
+  const staples = () => db.pantryStaple.findMany({ where: { householdId: home, isActive: true } })
+  const buyNames = async () =>
+    (await db.recurringGroceryItem.findMany({ where: { householdId: home } })).map(buy => buy.name).sort()
+
+  it('discarding edits brings back the first review', async () => {
+    const helpers: AiHelpers = { ...ai, classify: async line => { classified++; return ai.classify!(line) } }
+    let classified = 0
+    const trip = must(await service.createReviewTrip(home, {
+      text: REAL_LIST, label: 'Week 1', startDate: new Date('2027-01-02'), endDate: new Date('2027-01-08'),
+    }, helpers))
+    expect(trip.isEdited).toBe(false)
+    const callsBefore = classified
+
+    const [chili, salads] = ['White Chicken Chili', 'Salads']
+    await updateLine(trip, chili, { servings: 12, excludedIngredients: ['garlic'], addExtra: '2 lb rice' })
+    await updateLine(trip, salads, { simpleMeal: { ingredients: [{ name: 'kale' }] }, saveSimpleMeal: false })
+    await updateLine(trip, 'Soba', { recipeId: recipe('sesame-soba') })
+    must(await service.removeLine(home, trip.id, lineFor(trip, 'Chicken Gyros').id))
+    must(await service.addLines(home, trip.id, 'Baked Ziti'))
+    const edited = must(await service.updateTrip(home, trip.id, {
+      label: null, startDate: null, recurringItemIds: [],
+      looseItems: trip.looseItems.map(({ id }, i) => (i % 2 ? { id, remove: true } : { id, disposition: 'TRIP_ONLY' })),
+    }))
+    expect(edited.isEdited).toBe(true)
+
+    const restored = must(await service.discardEdits(home, trip.id))
+    const shown = ({ lines, ...rest }: TripDetail) => ({ ...rest, lines: lines.map(line => ({ ...line, id: '' })) })
+    expect(shown(restored)).toEqual(shown(trip))
+    expect(shown(await reload(trip))).toEqual(shown(trip))
+    expect(classified).toBe(callsBefore)
+  })
+
+  it('a deleted recipe is not brought back', async () => {
+    const trip = await paste('Baked Ziti')
+    await updateLine(trip, 'Baked Ziti', { recipeId: recipe('miso-cod') })
+    await db.recipe.delete({ where: { id: recipe('baked-ziti') } })
+    expect(must(await service.discardEdits(home, trip.id)))
+      .toMatchObject({ isEdited: false, canBuild: false, lines: [{ kind: 'UNRESOLVED', status: 'UNMATCHED' }] })
+  })
+
+  it('a trip without a snapshot has nothing to go back to', async () => {
+    const trip = await paste('Baked Ziti')
+    await db.$executeRaw`UPDATE "ShoppingTrip" SET "reviewState" = NULL WHERE id = ${trip.id}`
+    expect((await reload(trip)).isEdited).toBeNull()
+    expect(await service.discardEdits(home, trip.id)).toMatchObject({ reason: 'validation' })
+  })
+
+  it('a pantry staple leaves the ingredient of every meal off the built list', async () => {
+    const trip = await paste('White Chicken Chili\nThai Basil Pork')
+    expect((await setItem(trip, { name: 'Garlic', inPantry: true })).staples).toContainEqual(
+      { name: 'garlic', mode: 'ALWAYS_HAVE', canUndo: true }
+    )
+    // The rows' times survive the database, so the next request can still take it back.
+    await setItem(trip, { name: 'garlic', inPantry: false })
+    expect(await staples()).toHaveLength(3)
+    await setItem(trip, { name: 'garlic', inPantry: true })
+    const built = must(await service.buildTrip(home, trip.id))
+    expect(itemNamed(built, 'garlic')).toMatchObject({ isStaple: true, mealNames: ['White Chicken Chili', 'Thai Basil Pork'] })
+    expect(itemNamed(await setItem(built, { name: 'garlic', inPantry: false }), 'garlic').isStaple).toBe(false)
+  })
+
+  it('a recurring buy does not raise the amount on the built list', async () => {
+    const trip = await paste('White Chicken Chili')
+    await setItem(trip, { name: 'sour cream', isRecurring: true })
+    expect(await buyNames()).toEqual(['Coffee', 'Eggs', 'Milk', 'Paper towels', 'sour cream'])
+    const built = must(await service.buildTrip(home, trip.id))
+    expect(itemNamed(built, 'sour cream')).toMatchObject({
+      quantity: 0.5, unit: 'cup', mealNames: ['White Chicken Chili', 'Recurring'],
+    })
+    const undone = await setItem(built, { name: 'sour cream', isRecurring: false })
+    expect(itemNamed(undone, 'sour cream')).toMatchObject({ quantity: 0.5, mealNames: ['White Chicken Chili'] })
+    expect(await buyNames()).toEqual(['Coffee', 'Eggs', 'Milk', 'Paper towels'])
+  })
+
+  it('pressing several at once keeps them all', async () => {
+    const trip = await paste('White Chicken Chili')
+    await Promise.all([
+      setItem(trip, { name: 'garlic', inPantry: true }), setItem(trip, { name: 'yellow onion', inPantry: true }),
+      setItem(trip, { name: 'garlic', isRecurring: true }), setItem(trip, { name: 'sour cream', isRecurring: true }),
+    ])
+    const after = await reload(trip)
+    expect(after.staples.filter(staple => staple.canUndo).map(staple => staple.name).sort()).toEqual(['garlic', 'yellow onion'])
+    expect(after.recurringItems.filter(buy => buy.canUndo && buy.ticked)).toHaveLength(2)
+  })
+
+  it('an added ingredient is bought on this trip only', async () => {
+    const trip = await paste('Baked Ziti\n\tbasil')
+    await updateLine(trip, 'Baked Ziti', { addExtra: '2 lb rice' })
+    await updateLine(trip, 'Baked Ziti', { removeExtra: 'basil' })
+    const built = must(await service.buildTrip(home, trip.id))
+    expect(itemNamed(built, 'rice')).toMatchObject({ quantity: 2, unit: 'lb', mealNames: ['Baked Ziti'] })
+    expect(names(built)).not.toContain('basil')
+    const stored = await db.recipe.findUniqueOrThrow({ where: { id: recipe('baked-ziti') } })
+    expect(stored.ingredients).toHaveLength(4)
+    must(await service.finishTrip(home, trip.id))
+    expect((await paste('Baked Ziti')).lines[0].extraItems).toEqual([])
   })
 })
 
@@ -383,5 +488,75 @@ describe('at the same moment', () => {
     for (const { id } of shopping) expect(after.items?.find(item => item.id === id)?.isChecked).toBe(true)
     expect(names(after)).toEqual(expect.arrayContaining(['Candles', 'ricotta']))
     expect(after.lines).toHaveLength(2)
+  })
+
+  it('one change sent several times at once is saved once', async () => {
+    const trip = await activeTrip('White Chicken Chili')
+    const added = await Promise.all([1, 2, 3].map(async () =>
+      must(await service.addItem(home, trip.id, { name: 'Candles' }, { id: `the-same-change-${home}` }))))
+    expect(new Set(added.map(item => item.id)).size).toBe(1)
+    expect(names(await reload(trip)).filter(name => name === 'Candles')).toHaveLength(1)
+    expect(await db.savedItemChange.count({ where: { householdId: home } })).toBe(1)
+  })
+})
+
+describe('changes made without a connection', () => {
+  const MINUTE = 60_000
+  let changes = 0
+  const from = (device: string, minutesAgo: number, seen?: service.SeenItem): service.SentChange =>
+    ({ id: `${home}-change-${++changes}`, device, ageMs: minutesAgo * MINUTE, isLate: true, seen })
+
+  it('an item added, edited and checked off offline arrives in order, also when each is sent twice', async () => {
+    const trip = await activeTrip('White Chicken Chili')
+    const add = from('phone-one', 10)
+    const edit = from('phone-one', 9)
+    const check = from('phone-one', 8)
+    for (let n = 0; n < 2; n++) {
+      must(await service.addItem(home, trip.id, { name: 'Candles' }, add))
+      must(await service.updateItem(home, trip.id, add.id, { quantity: 3 }, USER, edit))
+      must(await service.updateItem(home, trip.id, add.id, { isChecked: true }, USER, check))
+    }
+    expect(itemNamed(await reload(trip), 'Candles')).toMatchObject({ id: add.id, quantity: 3, isChecked: true })
+    expect(names(await reload(trip)).filter(name => name === 'Candles')).toHaveLength(1)
+  })
+
+  it('the later of two check-offs wins, whichever phone gets its connection back first', async () => {
+    const trip = await activeTrip('White Chicken Chili')
+    const [first, second] = trip.items!.filter(item => !item.isStaple && item.stockCheck === 'NONE')
+    const set = async (item: { id: string }, isChecked: boolean, sent: service.SentChange) =>
+      must(await service.updateItem(home, trip.id, item.id, { isChecked }, USER, sent)).isChecked
+    await set(first, true, from('phone-one', 5))
+    expect(await set(first, false, from('phone-two', 3))).toBe(false)
+    await set(second, false, from('phone-two', 3))
+    expect(await set(second, true, from('phone-one', 5))).toBe(false)
+  })
+
+  it('refuses an edit of what the other shopper changed or removed, with the reason', async () => {
+    const trip = await activeTrip('White Chicken Chili')
+    const candles = must(await service.addItem(home, trip.id, { name: 'Candles', quantity: 1 }))
+    must(await service.updateItem(home, trip.id, candles.id, { quantity: 4 }, 'shopper-2'))
+    const edit = () => service.updateItem(home, trip.id, candles.id, { quantity: 2 }, USER, from('phone-one', 5, { quantity: 1 }))
+    expect(await edit()).toMatchObject({ reason: 'changed_elsewhere' })
+    must(await service.removeItem(home, trip.id, candles.id))
+    expect(await edit()).toMatchObject({ reason: 'not_found' })
+    must(await service.finishTrip(home, trip.id))
+    expect(await edit()).toMatchObject({ reason: 'wrong_status' })
+  })
+
+  it('takes a list from before change times were kept', async () => {
+    const trip = await activeTrip('White Chicken Chili')
+    const [item] = trip.items!.filter(entry => !entry.isStaple && entry.stockCheck === 'NONE')
+    await db.groceryItem.update({ where: { id: item.id }, data: { isChecked: true, checkChangedAt: null } })
+    expect(must(await service.updateItem(home, trip.id, item.id, { isChecked: false }, USER, from('phone-one', 5))).isChecked).toBe(false)
+  })
+
+  it('forgets old change ids when a trip is finished', async () => {
+    const trip = await activeTrip('White Chicken Chili')
+    const [old, recent] = [from('phone-one', 1), from('phone-one', 1)]
+    must(await service.addItem(home, trip.id, { name: 'Candles' }, old))
+    must(await service.addItem(home, trip.id, { name: 'Foil' }, recent))
+    await db.savedItemChange.updateMany({ where: { changeId: old.id }, data: { createdAt: new Date(0) } })
+    must(await service.finishTrip(home, trip.id))
+    expect((await db.savedItemChange.findMany({ where: { householdId: home } })).map(change => change.changeId)).toEqual([recent.id])
   })
 })

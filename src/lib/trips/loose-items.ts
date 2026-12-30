@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { normalizeItemName, suggestSection } from '@/lib/ai/grocery-generator'
 import type { StoreSection } from '@/types'
+import { isNumberName } from './amount-text'
 import { hasPackageSize, parseIngredientLine } from './ingredients'
 import { KNOWN_STORES, type Outline } from './parse-lines'
 import { lookupUnit } from './units'
@@ -43,8 +44,9 @@ export interface RecurringMatch {
 const AMOUNT_AFTER = /^(.+?)\s*\(\s*([\d.\u00BC-\u00BE\u2150-\u215E]\S*(?:\s+[a-z]+\.?)?)\s*\)$/i
 const LEADING_DIGITS = /^[\d.,/\u00BC-\u00BE\u2044\u2150-\u215E–—-]+/
 
-/** Whether a text starts with something that only looks like an amount: "2% milk", "7up", "80/20 ground beef". */
-function startsWithOtherNumber(text: string): boolean {
+/** Whether a text starts with something that only looks like an amount: "2% milk", "7 Up", "00 flour", "80/20 ground beef". */
+export function startsWithOtherNumber(text: string): boolean {
+  if (isNumberName(text)) return true
   const [first] = text.split(/\s/)
   const [digits] = LEADING_DIGITS.exec(first) ?? ['']
   const [top, bottom] = digits.split('/').map(Number)

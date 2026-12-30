@@ -12,7 +12,7 @@ const DEFAULTS: Record<string, Row> = {
   household: {},
   shoppingTrip: {
     label: null, startDate: null, endDate: null, status: 'REVIEW', pastedText: null, pinToPaprika: false,
-    finishedAt: null, recurringItemIds: [], looseItems: null, groceryListId: null,
+    finishedAt: null, recurringItemIds: [], looseItems: null, reviewState: null, finishAdded: null, finishId: null, groceryListId: null,
   },
   tripRecipe: {
     confidence: null, recipeId: null, simpleMealId: null, candidateRecipeIds: [], draftSimpleMeal: null,
@@ -27,8 +27,11 @@ const DEFAULTS: Record<string, Row> = {
     quantity: null, unit: null, section: 'OTHER', mealNames: [], isChecked: false, isStaple: false,
     isOptional: false, origin: 'RECIPE', sourceKey: null, universalItemId: null, stockCheck: 'NONE',
     isHidden: false, userEditedName: false, userEditedQuantity: false, userMovedSection: false,
-    checkedByUserId: null, derivedQuantity: null, derivedUnit: null, needsMore: false, noLongerNeeded: false,
+    checkedByUserId: null, checkChangedAt: null, checkChangedOn: null,
+    derivedQuantity: null, derivedUnit: null, needsMore: false, noLongerNeeded: false,
+    sources: null, mergedIntoId: null,
   },
+  savedItemChange: {},
   universalItem: {
     quantity: null, unit: null, section: 'OTHER', source: 'manual', boughtAt: null, boughtOnTripId: null,
   },
@@ -36,6 +39,10 @@ const DEFAULTS: Record<string, Row> = {
   pantryStaple: { isActive: true, mode: 'ALWAYS_HAVE' },
   grocerySectionOverride: {},
   ingredientSynonym: {},
+  itemMergeChoice: {
+    tripId: null, isAlways: true, source: 'HAND', fromWordings: [], toWordings: [], name: null, itemId: null,
+    intoItemId: null, undo: null, undoneAt: null,
+  },
   mealSettings: { sectionOrder: [] },
 }
 
@@ -71,7 +78,7 @@ const isPlainObject = (v: unknown): v is Row =>
 export function createFakePrisma() {
   let tables: Record<string, Row[]> = {}
   let nextId = 1
-  let clock = Date.UTC(2026, 0, 1)
+  let clock = Date.now()
   let inTransaction = false
   const hooks: { beforeTransaction?: () => void } = {}
 
@@ -98,6 +105,7 @@ export function createFakePrisma() {
         throw new Error(`Fake Prisma: unknown field ${model}.${key}`)
       }
       if (isPlainObject(cond)) {
+        if (cond.lt instanceof Date) return row[key] instanceof Date && row[key] < cond.lt
         if (Object.keys(cond).join() !== 'in') throw new Error(`Fake Prisma: unsupported filter on ${model}.${key}`)
         return (cond.in as unknown[]).includes(row[key])
       }

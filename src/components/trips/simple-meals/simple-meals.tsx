@@ -1,13 +1,14 @@
 'use client'
 
 import { useState } from 'react'
-import { Pencil, Trash2 } from 'lucide-react'
+import { Pencil } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import {
   ConfirmDialog, EmptyBlock, ErrorBlock, LoadingBlock, TripScreen, countLabel, slug,
 } from '@/components/trips'
 import { showError, showMessage, useSimpleMeals, type SavedMeal } from '@/components/trips/data'
+import { RemoveMealIcon } from '../icons'
 import { MealEditor } from './meal-editor'
 
 const NEW = 'new'
@@ -38,8 +39,8 @@ export function SimpleMeals() {
           <MealEditor onSave={async meal => (await addMeal(meal)).ok} onClose={() => setEditing(null)} />
         )}
         {meals.length === 0 && editing !== NEW && (
-          <EmptyBlock title="No simple meals yet">
-            A meal is saved here when you build a trip with it. You can also add one now.
+          <EmptyBlock title="No saved meals yet">
+            A manual entry is saved here when you build a trip with it. You can also add one now.
           </EmptyBlock>
         )}
         <ul data-testid="saved-meals" className="space-y-3">
@@ -63,11 +64,11 @@ export function SimpleMeals() {
 
   return (
     <TripScreen
-      title="Simple meals"
-      description="Meals without a recipe. A trip line with the same name reuses the ingredients saved here."
+      title="Saved meals"
+      description="Manual entries kept for later trips. A trip line with the same name reuses the ingredients saved here."
       actions={
         <Button data-testid="add-meal-btn" disabled={!meals || editing === NEW} onClick={() => setEditing(NEW)}>
-          Add simple meal
+          Add meal
         </Button>
       }
     >
@@ -104,15 +105,15 @@ function MealCard({ meal, onEdit, onDelete }: { meal: SavedMeal; onEdit: () => v
       </div>
       <Button
         variant="ghost" size="icon" className="shrink-0"
-        data-testid={`edit-meal-${testId}`} aria-label={`Edit ${meal.name}`} onClick={onEdit}
+        data-testid={`edit-meal-${testId}`} aria-label={`Edit ${meal.name}`} title="Edit" onClick={onEdit}
       >
         <Pencil className="h-4 w-4" />
       </Button>
       <Button
         variant="ghost" size="icon" className="shrink-0"
-        data-testid={`delete-meal-${testId}`} aria-label={`Delete ${meal.name}`} onClick={onDelete}
+        data-testid={`delete-meal-${testId}`} aria-label={`Delete ${meal.name}`} title="Delete" onClick={onDelete}
       >
-        <Trash2 className="h-4 w-4" />
+        <RemoveMealIcon className="h-4 w-4" />
       </Button>
     </Card>
   )

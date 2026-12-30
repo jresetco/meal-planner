@@ -47,9 +47,11 @@ model Household {
   mealComponents      MealComponent[]
   grocerySectionOverrides GrocerySectionOverride[]
   ingredientSynonyms      IngredientSynonym[]
+  itemMergeChoices        ItemMergeChoice[]
   shoppingTrips           ShoppingTrip[]
   simpleMeals             SimpleMeal[]
   universalItems          UniversalItem[]
+  savedItemChanges        SavedItemChange[]
 }
 
 model PaprikaRecipeCache {
@@ -392,7 +394,9 @@ model GroceryItem {
 
   // Trip lists (plan-based lists keep the defaults)
   origin             GroceryItemOrigin @default(RECIPE)
-  sourceKey          String?           // Normalized name + unit family; matches derived items across rebuilds
+  sourceKey          String?           // The food it is for ("garlic|food"); matches derived items across rebuilds
+  sources            Json?             // What each recipe asks for: [{ recipe, name, quantity, unit, line?, packageOz? }]
+  mergedIntoId       String?           // Merged by hand into this row of the list (plain column)
   universalItemId    String?           // UniversalItem this row stands for (plain column)
   stockCheck         StockCheckState   @default(NONE)
   isHidden           Boolean           @default(false)
@@ -400,6 +404,8 @@ model GroceryItem {
   userEditedQuantity Boolean           @default(false)
   userMovedSection   Boolean           @default(false)
   checkedByUserId    String?
+  checkChangedAt     DateTime?         // When it was last checked or unchecked; a change made offline can arrive late
+  checkChangedOn     String?           // The device that did it, by the id it gave itself; its own changes arrive in order
   derivedQuantity    Float?            // What the recipes and recurring buys currently require
   derivedUnit        String?
   needsMore          Boolean           @default(false) // The need rose after the user dealt with the item
@@ -448,6 +454,18 @@ enum StockCheckState {
 // Shopping Trips
 // ============================================
 
+/// Changes to list items that were saved, by the id the browser gave them. One
+/// that is sent again because its answer got lost is recognized and not repeated.
+model SavedItemChange {
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  changeId    String
+  itemId      String
+  createdAt   DateTime  @default(now())
+
+  @@id([householdId, changeId])
+}
+
 model ShoppingTrip {
   id          String    @id @default(cuid())
   householdId String
@@ -466,6 +484,18 @@ model ShoppingTrip {
 
   // Pasted items that belong to no meal: { id, name, group, section, isSectionChosen?, disposition, recurringItemId? }
   looseItems Json?
+
+  // How the pasted list was first resolved, for "Discard edits", and the pantry staples and
+  // recurring buys added from this trip, so they can be undone. Null on trips made before it existed.
+  reviewState Json?
+
+  // Universal items that finishing the trip added: [{ id, updatedAt }]. Reopening takes back
+  // those that nobody bought or changed since. Null when there are none.
+  finishAdded Json?
+
+  // Made by the device that finished the trip, so that it knows its own request again when the
+  // answer got lost. Null when the trip isn't finished, or was finished by an older page.
+  finishId String?
 
   groceryListId String?      @unique
   groceryList   GroceryList? @relation(fields: [groceryListId], references: [id], onDelete: SetNull)
@@ -683,6 +713,38 @@ model IngredientSynonym {
 
   @@unique([householdId, fromName])
   @@index([householdId])
+}
+
+// Every "these two are the same" or "keep apart" a user chose on a trip's list. What a choice
+// changes is stored elsewhere (IngredientSynonym, GroceryItem.mergedIntoId); this remembers the
+// answer, how to undo it, and the original wordings, to improve the merge rules with.
+model ItemMergeChoice {
+  id          String    @id @default(cuid())
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+
+  tripId   String? // Where it was chosen (plain column)
+  decision String // MERGE or KEEP_APART
+  isAlways Boolean @default(true) // False: for this trip only
+  source   String  @default("HAND") // HAND or QUESTION
+
+  fromKey      String // The food (sourceKey name) that was merged into the other
+  toKey        String
+  fromName     String // As shown on the list
+  toName       String
+  fromWordings String[] @default([]) // As the recipes or the user wrote them
+  toWordings   String[] @default([])
+  name         String? // The name chosen for both
+
+  itemId     String? // Rows on the list (plain columns)
+  intoItemId String?
+  undo       Json? // How things were, for undoing it
+  undoneAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([householdId, undoneAt])
 }
 
 // ============================================

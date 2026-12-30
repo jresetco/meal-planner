@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { tripsApi, universalItemsApi } from './api'
-import { isSilent, noteAnswer } from './connection'
+import {
+  isOffline, isServerWell, isSilent, needsConnection, noteAnswer, noteFailing, noteWell, onRetry, subscribeToConnection,
+} from './connection'
+import { clearMessage, getMessage } from './messages'
 
 /** Requests that nobody answers, until `answer` is set. */
 let answer: (() => Response) | null
@@ -94,4 +97,53 @@ describe('isSilent', () => {
     await wait(20_000)
     expect(isSilent()).toBe(true)
   })
+})
+
+describe('isOffline', () => {
+  it('holds as long as the poller or the outbox fails', () => {
+    const listener = vi.fn()
+    const stop = subscribeToConnection(listener)
+    noteFailing('poll', true)
+    noteFailing('outbox', true)
+    noteFailing('poll', false)
+    expect(isOffline()).toBe(true)
+    noteFailing('outbox', false)
+    expect(isOffline()).toBe(false)
+    expect(listener).toHaveBeenCalledTimes(2)
+    stop()
+  })
+
+  it('has the other one try again as soon as one works', () => {
+    const [poll, outbox] = [vi.fn(), vi.fn()]
+    const stops = [onRetry('poll', poll), onRetry('outbox', outbox)]
+    noteFailing('outbox', true)
+    noteFailing('poll', true)
+    noteFailing('outbox', false)
+    expect(poll).toHaveBeenCalledOnce()
+    expect(outbox).not.toHaveBeenCalled()
+    noteFailing('poll', false)
+    stops.forEach(stop => stop())
+  })
+
+  it('says what needs a connection, and tries at once', () => {
+    const retry = vi.fn()
+    const stop = onRetry('poll', retry)
+    expect(needsConnection('Finishing a trip')).toBe(false)
+    noteFailing('poll', true)
+    expect(needsConnection('Finishing a trip')).toBe(true)
+    expect(getMessage()?.text).toBe('Finishing a trip needs a connection. Try again when you are back online.')
+    expect(retry).toHaveBeenCalledOnce()
+    stop()
+    noteFailing('poll', false)
+    clearMessage()
+  })
+})
+
+it('knows whether the server has answered properly since', () => {
+  // Later than anything the tests above were answered.
+  vi.setSystemTime(Date.now() + 1_000_000)
+  const before = Date.now() - 1
+  expect(isServerWell(before)).toBe(false)
+  noteWell()
+  expect(isServerWell(before)).toBe(true)
 })

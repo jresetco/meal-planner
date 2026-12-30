@@ -4,7 +4,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { tripName } from '../trip-view'
 import { tripsApi, universalItemsApi } from './api'
-import { isSilent, subscribeToSilence } from './connection'
+import { isSilent, noteFailing, onRetry, subscribeToConnection } from './connection'
+import { isFinishedHere } from './finish-attempt'
 import type { useTrip, useUniversalItems } from './hooks'
 import { createPointerHold } from './pointer-hold'
 import { createPoller, POLL_MS, type Poller, type PollOutcome, type PollProblem } from './poller'
@@ -23,7 +24,7 @@ const canRecover = (error: ApiFailure | null) => error?.reason === 'network' || 
 function usePolling(poll: Poll, isOn: boolean, firstDelay: number) {
   const [problem, setProblem] = useState<PollProblem | null>(null)
   // While a change of our own hangs, nothing is polled that could find it out.
-  const isUnanswered = useSyncExternalStore(subscribeToSilence, isSilent, () => false)
+  const isUnanswered = useSyncExternalStore(subscribeToConnection, isSilent, () => false)
   const latest = useRef(poll)
   const poller = useRef<Poller | null>(null)
   useEffect(() => {
@@ -33,7 +34,10 @@ function usePolling(poll: Poll, isOn: boolean, firstDelay: number) {
   useEffect(() => {
     if (!isOn) return
     const hold = createPointerHold(window)
-    const current = createPoller(signal => latest.current(signal, hold.untilFree), setProblem)
+    const current = createPoller(signal => latest.current(signal, hold.untilFree), next => {
+      setProblem(next)
+      noteFailing('poll', next === 'unreachable')
+    }, () => !navigator.onLine)
     poller.current = current
     const resume = () => (document.hidden ? current.stop() : current.now())
     // Safari can bring a page back from its cache without a visibility change.
@@ -42,6 +46,9 @@ function usePolling(poll: Poll, isOn: boolean, firstDelay: number) {
     document.addEventListener('visibilitychange', resume)
     window.addEventListener('pageshow', onPageShow)
     window.addEventListener('online', resume)
+    // Asked at once, so that the notice doesn't wait for the next time it is due.
+    window.addEventListener('offline', resume)
+    const stopRetrying = onRetry('poll', resume)
     return () => {
       current.stop()
       hold.stop()
@@ -49,6 +56,9 @@ function usePolling(poll: Poll, isOn: boolean, firstDelay: number) {
       document.removeEventListener('visibilitychange', resume)
       window.removeEventListener('pageshow', onPageShow)
       window.removeEventListener('online', resume)
+      window.removeEventListener('offline', resume)
+      stopRetrying()
+      noteFailing('poll', false)
     }
   }, [isOn, firstDelay])
 
@@ -75,8 +85,11 @@ export function useTripSync(store: ReturnType<typeof useTrip>, id: string, { isP
 
   const [wasActive, setWasActive] = useState(false)
   if (status === 'ACTIVE' && !wasActive) setWasActive(true)
+  const isOver = wasActive && status === 'FINISHED' && !isPaused
+  /** It was finished from here, and the answer got lost. */
+  const isFinished = isOver && isFinishedHere(trip!)
   /** It was finished on another device while it was open here. */
-  const hasEnded = wasActive && status === 'FINISHED' && !isPaused
+  const hasEnded = isOver && !isFinished
 
   const poll: Poll = async (signal, untilFree) => {
     const sync = startSync()
@@ -105,7 +118,7 @@ export function useTripSync(store: ReturnType<typeof useTrip>, id: string, { isP
   // An ended trip can be reopened on the other device, or followed by a new one.
   const isOn = !isPaused && (status === 'ACTIVE' || hasEnded || (!trip && canRecover(error)))
   const { problem } = usePolling(poll, isOn, POLL_MS)
-  return { problem, hasEnded, currentTrip }
+  return { problem, hasEnded, isFinished, currentTrip }
 }
 
 /** Keeps the universal list up to date, and holds the active trip for the "on this trip" tags. */

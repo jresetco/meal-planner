@@ -2,14 +2,16 @@
  * Every call to the server goes through `request`, and expected failures are
  * returned instead of thrown.
  *
- * Offline later: a queue belongs in `request`. Each call is a method, a path
- * and a plain JSON body, so an unsent one can be stored and sent again.
+ * Changes to list items that get no answer are kept and sent again by
+ * `offline/outbox.ts`. Without a connection all other calls fail.
  */
 
-import { noteAnswer, noteRequest } from './connection'
+import { noteAnswer, noteRequest, noteWell } from './connection'
 
 export type ApiFailure =
-  | { ok: false; reason: 'not_found' | 'validation' | 'wrong_status' | 'reopen_refused'; message: string }
+  | { ok: false; reason: 'not_found' | 'validation' | 'wrong_status' | 'reopen_refused' | 'changed_elsewhere'; message: string }
+  /** Load the trip again and ask again what becomes of its unbought items. */
+  | { ok: false; reason: 'leftovers_changed'; message: string }
   /** `lineIds` are the lines to fix. */
   | { ok: false; reason: 'not_buildable'; message: string; lineIds: string[] }
   /** Ask, then build again with `confirmFinishActive`. */
@@ -18,7 +20,7 @@ export type ApiFailure =
   | { ok: false; reason: 'unauthorized'; message: string }
   /** No answer: offline, or it took too long. */
   | { ok: false; reason: 'network'; message: string }
-  /** The server failed, or its answer made no sense. */
+  /** The server failed, or its answer made no sense. Trying again later can help. */
   | { ok: false; reason: 'server'; message: string }
 
 export type ApiResult<T> = { ok: true; data: T } | ApiFailure
@@ -31,6 +33,9 @@ const TIMEOUT_MS = 120_000
 export const QUICK = { timeoutMs: 10_000 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
+
+/** Those say to come back later. */
+const LATER = [408, 425, 429]
 
 /** The failure for an error response. Older endpoints send no `reason`, so the status decides. */
 export function readFailure(status: number, body: unknown): ApiFailure {
@@ -45,10 +50,14 @@ export function readFailure(status: number, body: unknown): ApiFailure {
     const { id, label } = details.activeTrip
     return { ok: false, reason, message, activeTrip: { id: String(id), label: typeof label === 'string' ? label : null } }
   }
-  if (reason === 'not_found' || reason === 'validation' || reason === 'wrong_status' || reason === 'reopen_refused') {
+  if (
+    reason === 'not_found' || reason === 'validation' || reason === 'wrong_status' || reason === 'reopen_refused' ||
+    reason === 'changed_elsewhere' || reason === 'leftovers_changed'
+  ) {
     return { ok: false, reason, message }
   }
   if (status === 401) return { ok: false, reason: 'unauthorized', message: 'You are signed out. Sign in again to continue.' }
+  if (LATER.includes(status)) return { ok: false, reason: 'server', message }
   if (status === 404) return { ok: false, reason: 'not_found', message }
   if (status === 400) return { ok: false, reason: 'validation', message }
   return { ok: false, reason: 'server', message }
@@ -85,7 +94,9 @@ export async function request<T>(
   try {
     json = JSON.parse(text)
   } catch {
-    return readFailure(response.ok ? 500 : response.status, null)
+    // Not from this app, which always answers with JSON: a proxy, or the sign-in page of a store's wifi.
+    return readFailure(500, null)
   }
+  if (response.status < 500) noteWell()
   return response.ok ? { ok: true, data: json as T } : readFailure(response.status, json)
 }

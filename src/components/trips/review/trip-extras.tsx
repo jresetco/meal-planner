@@ -1,7 +1,8 @@
 'use client'
 
-import { Check, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import Link from 'next/link'
+import { RecurringIcon } from '@/components/household-icons'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -46,7 +47,7 @@ function LooseRow({ item, onSave }: { item: LooseItem; onSave: Save }) {
         {item.isSectionChosen && <Tag tone="info">{sectionLabel(item.section)}</Tag>}
       </span>
       {item.recurringItemId && item.disposition === 'RECURRING' ? (
-        <Tag tone="ok"><Check className="mr-1 inline h-3 w-3" />Already a recurring buy</Tag>
+        <Tag tone="ok"><RecurringIcon className="mr-1 inline h-3.5 w-3.5 align-[-0.15em]" />Already a recurring buy</Tag>
       ) : (
         <SegmentedControl<Disposition>
           className="order-last sm:order-none"
@@ -54,7 +55,7 @@ function LooseRow({ item, onSave }: { item: LooseItem; onSave: Save }) {
           value={item.disposition}
           onChange={disposition => onSave({ looseItems: [{ id: item.id, disposition }] })}
           options={[
-            { value: 'RECURRING', label: 'Every trip', testId: `loose-every-${id}` },
+            { value: 'RECURRING', label: 'Every trip', Icon: RecurringIcon, testId: `loose-every-${id}` },
             { value: 'UNIVERSAL', label: 'Until bought', testId: `loose-until-${id}` },
             { value: 'TRIP_ONLY', label: 'This trip only', testId: `loose-once-${id}` },
           ]}
@@ -64,9 +65,10 @@ function LooseRow({ item, onSave }: { item: LooseItem; onSave: Save }) {
         type="button"
         variant="ghost"
         size="icon"
-        className="h-9 w-9 shrink-0"
+        className="h-11 w-11 shrink-0 md:h-9 md:w-9"
         data-testid={`loose-remove-${id}`}
         aria-label={`Remove ${item.name}`}
+        title="Remove"
         onClick={() => onSave({ looseItems: [{ id: item.id, remove: true }] })}
       >
         <X className="h-4 w-4" />
@@ -89,6 +91,7 @@ export function RecurringBuys({ trip, onSave }: { trip: Trip; onSave: Save }) {
     <section className="space-y-3">
       <SectionHeading
         title="Recurring buys"
+        Icon={RecurringIcon}
         count={recurringItems.length > 0 ? `${ticked.length} of ${recurringItems.length}` : undefined}
         description="Tick what you need this time."
       />

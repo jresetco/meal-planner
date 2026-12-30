@@ -8,7 +8,7 @@ export const TRIP_NAV: NavItem[] = [
   { name: 'Trips', href: '/', testId: 'nav-trips' },
   { name: 'Universal list', href: '/universal', testId: 'nav-universal' },
   { name: 'Recipes', href: '/recipes', testId: 'nav-recipes' },
-  { name: 'Simple meals', href: '/simple-meals', testId: 'nav-simple' },
+  { name: 'Saved meals', href: '/simple-meals', testId: 'nav-simple' },
   { name: 'Settings', href: '/settings', testId: 'nav-settings' },
 ]
 

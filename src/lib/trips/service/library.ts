@@ -120,10 +120,10 @@ async function checkMealName(tx: Db, householdId: string, name: string, ownId?: 
   const normalizedName = normalizeName(name)
   if (!normalizedName) return invalid('Name is required')
   const same = await tx.simpleMeal.findFirst({ where: { householdId, normalizedName } })
-  return same && same.id !== ownId ? invalid(`A simple meal named "${same.name}" already exists`) : null
+  return same && same.id !== ownId ? invalid(`A saved meal named "${same.name}" already exists`) : null
 }
 
-const MEAL_INVALID = 'A simple meal needs a name, at least one ingredient, and 1 to 100 servings'
+const MEAL_INVALID = 'A saved meal needs a name, at least one ingredient, and 1 to 100 servings'
 
 export async function createSimpleMeal(householdId: string, input: SimpleMealInput): Promise<Result<SimpleMealView>> {
   const meal = SimpleMealSchema.safeParse(input).data
@@ -145,7 +145,7 @@ export async function updateSimpleMeal(
 ): Promise<Result<SimpleMealView>> {
   return changeHousehold(householdId, async (tx): Promise<Result<SimpleMealView>> => {
     const current = await tx.simpleMeal.findFirst({ where: { id: mealId, householdId } })
-    if (!current) return notFound('Simple meal')
+    if (!current) return notFound('Saved meal')
     const meal = SimpleMealSchema.safeParse({
       name: input.name ?? current.name,
       servings: input.servings ?? current.servings,
@@ -164,11 +164,11 @@ export async function updateSimpleMeal(
 /** Refused while the active trip uses the meal: its ingredients would drop off the list. */
 export function deleteSimpleMeal(householdId: string, mealId: string): Promise<Result<null>> {
   return changeHousehold(householdId, async (tx): Promise<Result<null>> => {
-    if (!(await tx.simpleMeal.findFirst({ where: { id: mealId, householdId } }))) return notFound('Simple meal')
+    if (!(await tx.simpleMeal.findFirst({ where: { id: mealId, householdId } }))) return notFound('Saved meal')
     const inUse = await tx.tripRecipe.findFirst({
       where: { simpleMealId: mealId, status: 'MATCHED', trip: { householdId, status: 'ACTIVE' } },
     })
-    if (inUse) return invalid('The active trip uses this simple meal')
+    if (inUse) return invalid('The active trip uses this meal')
     await tx.simpleMeal.delete({ where: { id: mealId } })
     return ok(null)
   })

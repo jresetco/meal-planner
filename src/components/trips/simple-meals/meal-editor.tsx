@@ -1,15 +1,18 @@
 'use client'
 
-import { useState, type FormEvent, type KeyboardEvent } from 'react'
-import { Plus, X } from 'lucide-react'
+import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
+import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import type { NewSimpleMeal, SavedMeal } from '@/components/trips/data'
-import { emptyRow, readForm, toForm, type IngredientRow } from './meal-form'
+import { addNewIngredients } from '../add-new-ingredients'
+import { AddIngredientIcon } from '../icons'
+import { ingredientLines } from '../ingredient-lines'
+import { emptyRow, insertRows, isBlank, readForm, toForm, toRow, type IngredientRow } from './meal-form'
 
-/** Adds a simple meal, or edits `meal`. */
+/** Adds a saved meal, or edits `meal`. */
 export function MealEditor({ meal, onSave, onClose }: {
   meal?: SavedMeal
   /** Resolves to whether it was saved. A failure shows its own message. */
@@ -21,6 +24,15 @@ export function MealEditor({ meal, onSave, onClose }: {
   const [isSaving, setIsSaving] = useState(false)
   /** A row added by the user takes the focus; those there from the start don't. */
   const [addedKey, setAddedKey] = useState<number | null>(null)
+  const [isReading, setIsReading] = useState(false)
+  /** For an answer that arrives later; null once the editor is closed. */
+  const latest = useRef<IngredientRow[] | null>(form.rows)
+  useEffect(() => {
+    latest.current = form.rows
+    return () => {
+      latest.current = null
+    }
+  })
 
   const change = (part: Partial<typeof form>) => {
     setProblem(null)
@@ -32,6 +44,23 @@ export function MealEditor({ meal, onSave, onClose }: {
     const row = emptyRow()
     setAddedKey(row.key)
     change({ rows: [...form.rows, row] })
+  }
+
+  /** Several pasted lines become a row each. One line is pasted as usual. */
+  const onPaste = async (event: ClipboardEvent, key: number) => {
+    const text = event.clipboardData.getData('text')
+    const lines = ingredientLines(text)
+    if (!text.trim().includes('\n') || lines.length === 0) return
+    event.preventDefault()
+    setIsReading(true)
+    await addNewIngredients(lines, () => latest.current?.filter(row => !isBlank(row)) ?? null, async added => {
+      const rows = added.map(({ name, quantity, unit, optional }) => toRow({ name, quantity, unit, optional }))
+      setAddedKey(rows.at(-1)?.key ?? null)
+      setProblem(null)
+      setForm(current => ({ ...current, rows: insertRows(current.rows, key, rows) }))
+      return true
+    })
+    setIsReading(false)
   }
 
   // Enter goes on to the next ingredient; only the button saves.
@@ -53,7 +82,7 @@ export function MealEditor({ meal, onSave, onClose }: {
 
   return (
     <Card className="p-4">
-      <form onSubmit={submit} data-testid="meal-editor" aria-label={meal ? `Edit ${meal.name}` : 'New simple meal'} className="space-y-4">
+      <form onSubmit={submit} data-testid="meal-editor" aria-label={meal ? `Edit ${meal.name}` : 'New meal'} className="space-y-4">
         <div className="flex flex-wrap gap-3">
           <label className="min-w-0 flex-1 basis-52 text-sm font-medium">
             Name
@@ -83,7 +112,9 @@ export function MealEditor({ meal, onSave, onClose }: {
         </div>
 
         <fieldset className="space-y-2">
-          <legend className="mb-1.5 text-sm font-medium">Ingredients</legend>
+          <legend className="mb-1.5 text-sm font-medium">
+            Ingredients <span className="font-normal text-muted-foreground">paste a list to add several at once</span>
+          </legend>
           {form.rows.map((row, k) => {
             const isLast = k === form.rows.length - 1
             const label = row.name.trim() || `ingredient ${k + 1}`
@@ -100,6 +131,7 @@ export function MealEditor({ meal, onSave, onClose }: {
                   value={row.name}
                   onChange={event => changeRow(row.key, { name: event.target.value })}
                   onKeyDown={event => onRowKeyDown(event, isLast)}
+                  onPaste={event => void onPaste(event, row.key)}
                 />
                 <Input
                   aria-label={`Amount of ${label}`}
@@ -119,6 +151,7 @@ export function MealEditor({ meal, onSave, onClose }: {
                   className="shrink-0"
                   data-testid={`meal-ing-remove-${k}`}
                   aria-label={`Remove ${label}`}
+                  title="Remove"
                   onClick={() => change({ rows: form.rows.filter(other => other.key !== row.key) })}
                 >
                   <X className="h-4 w-4" />
@@ -127,7 +160,7 @@ export function MealEditor({ meal, onSave, onClose }: {
             )
           })}
           <Button type="button" variant="outline" size="sm" data-testid="meal-ing-add" onClick={addRow}>
-            <Plus className="mr-1 h-4 w-4" />
+            <AddIngredientIcon className="mr-1 h-4 w-4" />
             Add ingredient
           </Button>
         </fieldset>
@@ -135,7 +168,7 @@ export function MealEditor({ meal, onSave, onClose }: {
         {problem && <p role="alert" className="text-sm text-red-700">{problem.error}</p>}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" data-testid="meal-cancel" disabled={isSaving} onClick={onClose}>Cancel</Button>
-          <Button type="submit" data-testid="meal-save" disabled={isSaving}>{isSaving ? 'Saving…' : 'Save'}</Button>
+          <Button type="submit" data-testid="meal-save" disabled={isSaving || isReading}>{isSaving ? 'Saving…' : 'Save'}</Button>
         </div>
       </form>
     </Card>

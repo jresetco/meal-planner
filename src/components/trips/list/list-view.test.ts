@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { draftItem } from '../data/trip-changes'
 import type { Staple, Trip, TripItem } from '../data/types'
-import { findNewStaple, itemSource, listSections, neighborKey } from './list-view'
+import { findNewStaple, householdName, itemSources, listSections, neighborKey } from './list-view'
 
 const item = (id: string, fields: Partial<TripItem> = {}): TripItem => ({ ...draftItem(id, { name: id }), ...fields })
 const sectionOrder: Trip['sectionOrder'] = ['PRODUCE', 'OTHER', 'COSTCO']
 const same = (id: string) => id
-const keys = (trip: Trip, ...rest: [typeof same, Parameters<typeof listSections>[2]]) =>
+const keys = (trip: Trip, ...rest: [typeof same, Parameters<typeof listSections>[2], Parameters<typeof listSections>[3]?]) =>
   listSections(trip, ...rest).map(s => [s.section, s.rows.map(r => r.key), s.left])
 
 describe('listSections', () => {
@@ -36,6 +36,20 @@ describe('listSections', () => {
       .toEqual([['PRODUCE', ['lime', 'pear'], 1]])
   })
 
+  it('leaves out checked rows that are gone, and sections without a row', () => {
+    const trip = { items: [lime, pear, { ...rice, isChecked: true }], sectionOrder } as Trip
+    expect(keys(trip, same, [], new Set(['pear', 'rice']))).toEqual([['PRODUCE', ['lime'], 1]])
+    expect(keys(trip, same, [], new Set(['lime', 'pear', 'rice']))).toEqual([['PRODUCE', ['lime'], 1]])
+    expect(keys({ ...trip, items: [pear] } as Trip, same, [], new Set(['pear']))).toEqual([])
+  })
+
+  it('keeps a checked row where it was until it leaves, and one with an open menu', () => {
+    const fig = item('fig', { section: 'PRODUCE', isChecked: true })
+    const trip = { items: [lime, pear, fig], sectionOrder } as Trip
+    expect(keys(trip, same, [], new Set())).toEqual([['PRODUCE', ['fig', 'lime', 'pear'], 1]])
+    expect(keys(trip, same, [{ key: 'fig', item: fig }], new Set(['fig', 'pear']))).toEqual([['PRODUCE', ['fig', 'lime'], 1]])
+  })
+
   it('keeps the edited row when a new item gets its stored id', () => {
     const trip = { items: [item('stored', { section: 'PRODUCE' })], sectionOrder } as Trip
     const rowId = (id: string) => (id === 'stored' ? 'new-1' : id)
@@ -44,8 +58,17 @@ describe('listSections', () => {
 })
 
 it('names where an item came from', () => {
-  expect(itemSource(item('a', { origin: 'RECIPE', mealNames: ['Chili', 'Stew'] }))).toBe('Chili, Stew')
-  expect(itemSource(item('a', { origin: 'UNIVERSAL' }))).toBe('Universal')
+  const sources = (fields: Partial<TripItem>) => itemSources(item('a', fields)).map(s => [s.name, s.isRecurring])
+  expect(sources({ origin: 'RECIPE', mealNames: ['Chili', 'Stew'] })).toEqual([['Chili', false], ['Stew', false]])
+  expect(sources({ origin: 'RECIPE', mealNames: ['Chili', 'Recurring'] })).toEqual([['Chili', false], ['Recurring', true]])
+  expect(sources({ origin: 'RECURRING' })).toEqual([['Recurring', true]])
+  expect(sources({ origin: 'UNIVERSAL' })).toEqual([['Universal', false]])
+})
+
+it('saves a renamed item for the household under its ingredient\'s name', () => {
+  expect(householdName(item('Garlic bulb', { sourceKey: 'garlic|count:clove', userEditedName: true }))).toBe('garlic')
+  expect(householdName(item('Garlic', { sourceKey: 'garlic|count:clove' }))).toBe('Garlic')
+  expect(householdName(item('Candles', { userEditedName: true }))).toBe('Candles')
 })
 
 it('finds the neighbor of a row that leaves', () => {

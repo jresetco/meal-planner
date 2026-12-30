@@ -1,14 +1,41 @@
 'use client'
 
-import { staplesApi, useResource } from '../data'
+import { useMemo } from 'react'
+import { showMessage, type HouseholdItemChange, type Trip, type useTrip } from '../data'
+import type { IngredientMarks } from '../mark-buttons'
+import { readMarks } from './review-view'
 
-/** The note for an ingredient that won't be on the list because the household always has it. */
-export function useStapleNotes(): (name: string) => string | undefined {
-  const { data: staples } = useResource(staplesApi.list)
-  const alwaysHave = new Set(
-    staples
-      ?.filter(staple => staple.isActive && staple.mode === 'ALWAYS_HAVE')
-      .map(staple => staple.ingredientName.toLowerCase())
-  )
-  return name => (alwaysHave.has(name.toLowerCase()) ? 'pantry staple' : undefined)
+/** Which ingredients are pantry staples or recurring buys, and adding or taking them back. */
+export function useIngredientMarks(
+  trip: Trip,
+  setHouseholdItem: ReturnType<typeof useTrip>['setHouseholdItem']
+): IngredientMarks {
+  const markOf = useMemo(() => readMarks(trip), [trip])
+
+  const save = async (change: HouseholdItemChange, done: string) => {
+    // A failure is undone and shown by the store.
+    if ((await setHouseholdItem(change)).ok) showMessage(done)
+  }
+
+  return {
+    markOf,
+    onPantry(name) {
+      const { isPantry, isTicked, canUndoPantry } = markOf(name)
+      if (!isPantry) {
+        void save({ name, inPantry: true }, isTicked
+          ? `${name} added to pantry staples. It stays on this list as a recurring buy.`
+          : `${name} added to pantry staples.`)
+      } else if (canUndoPantry) {
+        void save({ name, inPantry: false }, `${name} removed from pantry staples.`)
+      } else {
+        showMessage(`${name} was a pantry staple already. Change it in Settings.`)
+      }
+    },
+    onRecurring(name) {
+      const { isRecurring, canUndoRecurring } = markOf(name)
+      if (!isRecurring) void save({ name, isRecurring: true }, `${name} added to recurring buys.`)
+      else if (canUndoRecurring) void save({ name, isRecurring: false }, `${name} removed from recurring buys.`)
+      else showMessage(`${name} was a recurring buy already. Change it in Settings.`)
+    },
+  }
 }

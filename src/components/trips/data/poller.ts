@@ -28,7 +28,9 @@ export interface Poller {
 
 export function createPoller(
   poll: (signal: AbortSignal) => Promise<PollOutcome>,
-  onProblem: (problem: PollProblem | null) => void = () => {}
+  onProblem: (problem: PollProblem | null) => void = () => {},
+  /** Whether something else also says that there is no connection. */
+  isCutOff: () => boolean = () => false
 ): Poller {
   let timer: ReturnType<typeof setTimeout> | undefined
   let asking: AbortController | null = null
@@ -57,7 +59,7 @@ export function createPoller(
     if (outcome === 'busy') return start(BUSY_MS)
     failures = outcome === 'failed' ? failures + 1 : 0
     // One lost answer in a store is normal and not worth a message.
-    if (failures !== 1) onProblem(failures ? 'unreachable' : null)
+    if (failures !== 1 || isCutOff()) onProblem(failures ? 'unreachable' : null)
     start(Math.min(POLL_MS * 2 ** failures, LONGEST_MS))
   }
   return { start, stop, now: () => start(0) }

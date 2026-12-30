@@ -78,6 +78,31 @@ describe('createStore', () => {
   })
 })
 
+describe('commit', () => {
+  it('is kept when a load or change that began before answers with older data', async () => {
+    const { store, load } = await loaded()
+    const slow = call<Data>()
+    load.mockImplementationOnce(slow.send)
+    const loading = store.refresh()
+    await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2))
+    store.commit(set('a', 1))
+    slow.answer({ ok: true, data: { a: 0, b: 5 } })
+    await loading
+    expect(store.getState().data).toEqual({ a: 1, b: 5 })
+
+    const change = call<Data>()
+    const send = vi.fn(change.send)
+    const done = store.mutate<Data>({ send, commit: (_, data) => data })
+    await vi.waitFor(() => expect(send).toHaveBeenCalled())
+    store.commit(set('a', 2))
+    change.answer({ ok: true, data: { a: 0, b: 6 } })
+    await done
+    expect(store.getState().data).toEqual({ a: 2, b: 6 })
+    await store.refresh()
+    expect(store.getState().data).toEqual({ a: 0, b: 0 })
+  })
+})
+
 describe('startSync', () => {
   const commit = (data: Data, n: number) => set('a', n)(data)
 

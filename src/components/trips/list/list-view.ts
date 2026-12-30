@@ -3,6 +3,8 @@ import { OTHER_STORE_SECTIONS, sortItems } from '@/lib/trips/section-order'
 import type { Staple, StoreSection, Trip, TripItem } from '../data/types'
 import { listItems } from '../trip-view'
 
+export { householdName } from '@/lib/trips/source-key'
+
 /** `key` stays the same when an added item gets its stored id. */
 export interface Row {
   key: string
@@ -20,11 +22,18 @@ export interface SectionRows {
 /**
  * The rows to buy, by section. The held rows, whose editor or menu is open,
  * stay as they were when it was opened, even if a refresh changes, moves or
- * removes their items.
+ * removes their items. `gone` is set while checked items are being hidden: the
+ * keys of those that have left. A checked row that is still to leave waits where
+ * it was, so that the rows move only once.
  */
-export function listSections(trip: Trip, rowId: (itemId: string) => string, held: Row[] = []): SectionRows[] {
-  const items = listItems(trip).filter(item => !held.some(row => row.key === rowId(item.id)))
-  const sorted = held.length > 0 ? sortItems([...items, ...held.map(row => row.item)], trip.sectionOrder) : items
+export function listSections(
+  trip: Trip, rowId: (itemId: string) => string, held: Row[] = [], gone: ReadonlySet<string> | null = null
+): SectionRows[] {
+  const items = listItems(trip).filter(item =>
+    !held.some(row => row.key === rowId(item.id)) && !(item.isChecked && gone?.has(rowId(item.id))))
+  const shown = held.length > 0 ? [...items, ...held.map(row => row.item)] : items
+  const sorted = gone ? sortInPlace(shown, trip.sectionOrder)
+    : held.length > 0 ? sortItems(shown, trip.sectionOrder) : shown
   return trip.sectionOrder.flatMap(section => {
     const rows = sorted.filter(item => item.section === section).map(item => ({ key: rowId(item.id), item }))
     if (rows.length === 0) return []
@@ -33,11 +42,18 @@ export function listSections(trip: Trip, rowId: (itemId: string) => string, held
   })
 }
 
+/** The order of the list as if nothing were checked. */
+const sortInPlace = (items: TripItem[], sectionOrder: StoreSection[]): TripItem[] =>
+  sortItems(items.map(item => ({ item, name: item.name, section: item.section, isChecked: false })), sectionOrder)
+    .map(({ item }) => item)
+
 const ORIGINS = { MANUAL: 'Manual', RECURRING: 'Recurring', UNIVERSAL: 'Universal' }
 
 /** Why an item is on the list: its recipes, or where else it came from. */
-export const itemSource = (item: TripItem): string =>
-  item.origin === 'RECIPE' ? item.mealNames.join(', ') : ORIGINS[item.origin]
+export const itemSources = (item: TripItem): { name: string; isRecurring: boolean }[] =>
+  (item.origin === 'RECIPE' ? item.mealNames : [ORIGINS[item.origin]])
+    // The server lists a recurring buy among the recipes that need the same item.
+    .map(name => ({ name, isRecurring: name === ORIGINS.RECURRING }))
 
 /** The key to go to when a row leaves the list: the one after it, else the one before. */
 export function neighborKey(keys: string[], key: string): string | null {

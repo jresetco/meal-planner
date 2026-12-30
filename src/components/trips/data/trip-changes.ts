@@ -1,7 +1,8 @@
 /** What a change to a trip looks like before the server answers. Pure functions. */
+import { listName } from '@/lib/trips/food'
 import { normalizeItemName } from '@/lib/trips/item-name'
 import { sortItems } from '@/lib/trips/section-order'
-import type { ItemChange, Line, LineChange, NewItem, Trip, TripChange, TripItem } from './types'
+import type { HouseholdItemChange, ItemChange,Line, LineChange, NewItem, Trip, TripChange, TripItem } from './types'
 
 const without = <T extends object>(change: T): Partial<T> =>
   Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined)) as Partial<T>
@@ -36,7 +37,9 @@ export function draftItem(id: string, input: NewItem): TripItem {
     section: input.section ?? 'OTHER', mealNames: [], isChecked: false, isStaple: false, isOptional: false,
     origin: 'MANUAL', sourceKey: null, universalItemId: null, stockCheck: 'NONE', isHidden: false,
     userEditedName: false, userEditedQuantity: false, userMovedSection: false, checkedByUserId: null,
-    derivedQuantity: null, derivedUnit: null, needsMore: false, noLongerNeeded: false, createdAt: now, updatedAt: now,
+    checkChangedAt: null, checkChangedOn: null,
+    derivedQuantity: null, derivedUnit: null, needsMore: false, noLongerNeeded: false,
+    sources: null, mergedIntoId: null, createdAt: now, updatedAt: now,
   }
 }
 
@@ -46,16 +49,28 @@ export const dropItem = (items: TripItem[], isIt: (item: TripItem) => boolean): 
 
 /** Only what doesn't depend on the server: a new match and scaled amounts arrive with its answer. */
 function changeLine(line: Line, change: LineChange): Line {
-  const { outcome, servings, sourceUrl, saveSimpleMeal, excludedIngredients } = change
+  const { outcome, servings, sourceUrl, saveSimpleMeal, excludedIngredients, removeExtra } = change
   // The server leaves off every ingredient of an excluded name.
   const excluded = excludedIngredients && new Set(excludedIngredients.map(normalizeItemName))
-  return {
+  const changed = {
     ...line,
     ...without({ servings, sourceUrl, saveSimpleMeal }),
     ...(outcome && { chosenOutcome: outcome }),
     ...(excluded && {
       ingredients: line.ingredients.map(ing => ({ ...ing, included: !excluded.has(normalizeItemName(ing.name)) })),
     }),
+  }
+  return removeExtra === undefined ? changed : withoutExtra(changed, removeExtra)
+}
+
+/** The extra items are the last of a line's ingredients. */
+function withoutExtra(line: Line, name: string): Line {
+  const isKept = (item: { name: string }) => normalizeItemName(item.name) !== normalizeItemName(name)
+  const firstExtra = line.ingredients.length - line.extraItems.length
+  return {
+    ...line,
+    extraItems: line.extraItems.filter(isKept),
+    ingredients: line.ingredients.filter((ing, k) => k < firstExtra || isKept(ing)),
   }
 }
 
@@ -68,6 +83,30 @@ export const withoutLine = (trip: Trip, lineId: string): Trip => ({
   ...trip,
   lines: trip.lines.filter(line => line.id !== lineId),
 })
+
+/** The household's synonyms, for `listName`. */
+export const synonymsOf = (trip: Pick<Trip, 'synonyms'>): Map<string, string> =>
+  new Map(trip.synonyms.map(({ from, to }) => [from, to]))
+
+/** The trip after saving a name as a pantry staple or recurring buy (`id` stands in for a new one's), or taking that back. */
+export function withHouseholdItem(trip: Trip, { name, inPantry, isRecurring, section }: HouseholdItemChange, id: string): Trip {
+  const synonyms = synonymsOf(trip)
+  const key = listName(name, synonyms)
+  const staples = trip.staples.filter(staple => staple.name !== key)
+  const buys = trip.recurringItems.filter(buy => listName(buy.name, synonyms) !== key)
+  return {
+    ...trip,
+    ...(inPantry !== undefined && {
+      staples: inPantry ? [...staples, { name: key, mode: 'ALWAYS_HAVE' as const, canUndo: true }] : staples,
+    }),
+    ...(isRecurring !== undefined && {
+      recurringItems: isRecurring
+        ? [...buys, { id, name, quantity: null, unit: null, section: section ?? 'OTHER', ticked: true, canUndo: true }]
+          .sort((a, b) => a.name.localeCompare(b.name))
+        : buys,
+    }),
+  }
+}
 
 export function withDetails(trip: Trip, change: TripChange): Trip {
   const { recurringItemIds, looseItems, ...details } = change

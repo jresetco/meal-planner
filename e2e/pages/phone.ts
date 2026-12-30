@@ -36,6 +36,25 @@ export async function box(locator: Locator) {
   return bounds!
 }
 
+interface Point { x: number; y: number }
+
+/** A finger, as the browser itself sees it: `touch-action` and scrolling apply. */
+export async function finger(page: Page) {
+  const client = await page.context().newCDPSession(page)
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', point?: Point) =>
+    client.send('Input.dispatchTouchEvent', { type, touchPoints: point ? [point] : [] })
+  return {
+    down: (point: Point) => send('touchStart', point),
+    async move(from: Point, to: Point) {
+      for (let step = 1; step <= 10; step++) {
+        await send('touchMove', { x: from.x + ((to.x - from.x) * step) / 10, y: from.y + ((to.y - from.y) * step) / 10 })
+      }
+    },
+    up: () => send('touchEnd'),
+    cancel: () => send('touchCancel'),
+  }
+}
+
 /** Scroll the page the way the app does: its content scrolls inside `<main>`. */
 export const scrollTo = (page: Page, top: number) =>
   page.locator('main').evaluate((main, y) => main.scrollTo(0, y), top)

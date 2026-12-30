@@ -56,26 +56,3 @@ export function ConfirmDialog({
     </Dialog>
   )
 }
-
-/** Finishing the active trip, on its own or because another trip is being built (`starting`). */
-export function FinishTripDialog({ tripName, starting = false, ...props }: {
-  open: boolean
-  /** The active trip that will be finished. */
-  tripName: string
-  starting?: boolean
-  onConfirm: () => void
-  onCancel: () => void
-  busy?: boolean
-}) {
-  return (
-    <ConfirmDialog
-      {...props}
-      title={starting ? `Finish '${tripName}' and start this trip?` : `Finish '${tripName}'?`}
-      confirmLabel={starting ? 'Finish and start' : 'Finish trip'}
-      confirmTestId="confirm-finish-btn"
-      cancelTestId="cancel-finish-btn"
-    >
-      Unbought recipe items are dropped. Universal items carry over.
-    </ConfirmDialog>
-  )
-}

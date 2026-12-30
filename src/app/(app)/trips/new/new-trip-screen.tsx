@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Loader2 } from 'lucide-react'
@@ -9,17 +9,19 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { ConfirmDialog, LoadingBlock, TripScreen, tripName } from '@/components/trips'
 import { showError, tripsApi, useTripList } from '@/components/trips/data'
+import { useToday } from '@/components/trips/use-today'
 
 const MAX_TEXT = 10_000
 const SLOW_AFTER_MS = 8000
 
 interface Draft {
   label: string
-  startDate: string
+  /** "" when it was cleared; null for today, until the user chooses. */
+  startDate: string | null
   endDate: string
   text: string
 }
-const BLANK: Draft = { label: '', startDate: '', endDate: '', text: '' }
+const BLANK: Draft = { label: '', startDate: null, endDate: '', text: '' }
 
 /** Paste what to cook. The app then matches it, and the review screen shows how. */
 export function NewTripScreen({ fromTripId }: { fromTripId: string | null }) {
@@ -31,12 +33,16 @@ export function NewTripScreen({ fromTripId }: { fromTripId: string | null }) {
     void tripsApi.get(fromTripId).then(result => {
       if (!isCurrent) return
       if (!result.ok) showError(`Your earlier list could not be loaded. ${result.message}`)
-      setInitial(result.ok ? {
-        label: result.data.label ?? '',
-        startDate: result.data.startDate?.slice(0, 10) ?? '',
-        endDate: result.data.endDate?.slice(0, 10) ?? '',
-        text: result.data.pastedText ?? '',
-      } : BLANK)
+      if (!result.ok) return setInitial(BLANK)
+      const { label, startDate, endDate, pastedText, status } = result.data
+      setInitial({
+        label: label ?? '',
+        text: pastedText ?? '',
+        // The dates of a trip that is past its review are over.
+        ...(status === 'REVIEW'
+          ? { startDate: startDate?.slice(0, 10) ?? '', endDate: endDate?.slice(0, 10) ?? '' }
+          : { startDate: BLANK.startDate, endDate: BLANK.endDate }),
+      })
     })
     return () => {
       isCurrent = false
@@ -53,9 +59,12 @@ export function NewTripScreen({ fromTripId }: { fromTripId: string | null }) {
   )
 }
 
-/** What keeps the form from being sent, or null. */
-function findProblem({ text, startDate, endDate }: Draft): string | null {
-  if (startDate && endDate && endDate < startDate) return 'The end date is before the start date.'
+const isReversed = (start: string, end: string) => start !== '' && end !== '' && end < start
+/** While a year is typed, the field gives years such as 0002. */
+const isWholeYear = (date: string) => date >= '1000'
+
+/** What keeps the list from being sent, or null. */
+function findProblem({ text }: Draft): string | null {
   if (text.length > MAX_TEXT) {
     return `The list is too long: ${text.length.toLocaleString('en-US')} of ${MAX_TEXT.toLocaleString('en-US')} characters.`
   }
@@ -71,6 +80,14 @@ function NewTripForm({ initial }: { initial: Draft }) {
   /** The name of the trip under review that this one would replace, while asking. */
   const [replacing, setReplacing] = useState<string | null>(null)
 
+  const today = useToday()
+  const startDate = draft.startDate ?? today
+  const { endDate } = draft
+  const endField = useRef<HTMLInputElement>(null)
+  const dateErrorId = useId()
+  /** Shown beside the dates at once: the start date may be one the user never touched. */
+  const hasDateError = isReversed(startDate, endDate) && isWholeYear(startDate) && isWholeYear(endDate)
+
   const set = (field: keyof Draft) => (event: { target: { value: string } }) =>
     setDraft({ ...draft, [field]: event.target.value })
 
@@ -79,6 +96,11 @@ function NewTripForm({ initial }: { initial: Draft }) {
     setError(problem)
     setReplacing(null)
     if (problem) return
+    if (isReversed(startDate, endDate)) {
+      if (!hasDateError) setError('Check the years of the two dates.')
+      endField.current?.focus()
+      return
+    }
     setIsSending(true)
 
     if (!isConfirmed) {
@@ -94,8 +116,8 @@ function NewTripForm({ initial }: { initial: Draft }) {
     const result = await tripsApi.create({
       text: draft.text,
       label: draft.label.trim() || null,
-      startDate: draft.startDate || null,
-      endDate: draft.endDate || null,
+      startDate: startDate || null,
+      endDate: endDate || null,
     })
     if (!result.ok) {
       setIsSending(false)
@@ -129,23 +151,41 @@ function NewTripForm({ initial }: { initial: Draft }) {
               autoComplete="off"
               maxLength={200}
               data-testid="trip-label"
-              placeholder={draft.startDate
-                ? tripName({ label: null, startDate: draft.startDate, createdAt: draft.startDate })
+              placeholder={startDate
+                ? tripName({ label: null, startDate, createdAt: startDate })
                 : 'For example: Holiday week'}
               value={draft.label}
               onChange={set('label')}
             />
           )}
         </Field>
-        <div className="grid gap-5 sm:grid-cols-2">
-          <Field label="Start date (optional)">
-            {id => (
-              <Input id={id} type="date" data-testid="trip-start" value={draft.startDate} onChange={set('startDate')} />
-            )}
-          </Field>
-          <Field label="End date (optional)">
-            {id => <Input id={id} type="date" data-testid="trip-end" value={draft.endDate} onChange={set('endDate')} />}
-          </Field>
+        <div className="space-y-1.5">
+          <div className="grid gap-5 sm:grid-cols-2">
+            <Field label="Start date (optional)">
+              {id => (
+                <Input id={id} type="date" data-testid="trip-start" value={startDate} onChange={set('startDate')} />
+              )}
+            </Field>
+            <Field label="End date (optional)">
+              {id => (
+                <Input
+                  ref={endField}
+                  id={id}
+                  type="date"
+                  data-testid="trip-end"
+                  aria-invalid={hasDateError}
+                  aria-describedby={hasDateError ? dateErrorId : undefined}
+                  value={endDate}
+                  onChange={set('endDate')}
+                />
+              )}
+            </Field>
+          </div>
+          {hasDateError && (
+            <p id={dateErrorId} role="alert" data-testid="trip-dates-error" className="text-sm font-medium text-destructive">
+              The end date is before the start date. Change one of them, or clear the start date.
+            </p>
+          )}
         </div>
         <Field label="Recipes, meals and loose items, one per line">
           {id => (

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Line, Trip } from '../data/types'
 import {
-  excludedAfterToggle, lineOutcome, lineTask, listedRecurringIds, mealChange, mealItems, readWebAddress, rowTitle,
+  excludedAfterToggle, lineOutcome, lineTask, listedRecurringIds, mealChange, mealItems, readMarks, readWebAddress, rowTitle,
   scaledItems, sourceTag, splitIngredients, withToggled,
 } from './review-view'
 
@@ -79,6 +79,26 @@ describe('ingredients', () => {
     const tacos = line({ simpleMeal: meal, servings: 4 })
     expect(scaledItems(mealItems(tacos), tacos)[0].quantity).toBe(6)
   })
+})
+
+it('marks every spelling of a pantry staple and a recurring buy, by the name on the list', () => {
+  const buy = { id: 'b', quantity: null, unit: null, section: 'PRODUCE' as const, ticked: true, canUndo: true }
+  const markOf = readMarks({
+    staples: [
+      { name: 'onion', mode: 'ALWAYS_HAVE', canUndo: false }, { name: 'paprika', mode: 'CHECK_FIRST', canUndo: false },
+      { name: 'green onion', mode: 'ALWAYS_HAVE', canUndo: true },
+    ],
+    recurringItems: [{ ...buy, name: 'Green Onions' }],
+    synonyms: [{ from: 'scallion', to: 'Green onions' }],
+  })
+  const none = { isPantry: false, isRecurring: false, isTicked: false, canUndoPantry: false, canUndoRecurring: false }
+  expect(markOf('Onions (diced)')).toEqual({ ...none, isPantry: true })
+  expect(markOf('Scallions')).toEqual(
+    { isPantry: true, isRecurring: true, isTicked: true, canUndoPantry: true, canUndoRecurring: true }
+  )
+  // "Check first" is asked about on the list, not left off.
+  expect(markOf('paprika')).toEqual(none)
+  expect(markOf('constructor')).toEqual(none)
 })
 
 it('finds the recurring buys the pasted list asks for', () => {

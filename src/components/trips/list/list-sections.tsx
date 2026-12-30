@@ -3,13 +3,13 @@
 import Link from 'next/link'
 import { Card } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
-import { formatAmount } from '../amounts'
 import type { ItemChange, StoreSection, TripItem } from '../data/types'
 import { STICKY_HEADING } from '../sticky-bar'
 import { sectionLabel } from '../trip-view'
 import type { ItemActions } from './item-menu'
-import { EditItemRow, ItemRow } from './item-row'
-import { itemSource, type Row, type SectionRows } from './list-view'
+import { EditItemRow, ItemAmount, ItemRow, type RowMerging } from './item-row'
+import { ItemSource } from './item-source'
+import type { Row, SectionRows } from './list-view'
 
 /** What the rows can do on the active trip; a finished one has none of it. */
 export interface RowHandlers {
@@ -18,6 +18,7 @@ export interface RowHandlers {
   onCancelEdit: (row: Row) => void
   onCheck: (row: Row, isChecked: boolean) => void
   actionsFor: (row: Row) => ItemActions
+  mergingFor: (row: Row) => RowMerging
 }
 
 /** The list by store section, other stores last under their own heading. */
@@ -50,6 +51,7 @@ export function ListSections({ sections, sectionOrder, handlers }: {
                 sections={sectionOrder}
                 onCheck={handlers && (isChecked => handlers.onCheck(row, isChecked))}
                 actions={handlers?.actionsFor(row)}
+                merging={handlers?.mergingFor(row)}
               />
             )
           )}
@@ -82,10 +84,10 @@ export function ExcludedItems({ items }: { items: TripItem[] }) {
           {items.map(item => (
             <li key={item.id} data-testid={`excluded-${item.id}`} className="flex min-h-12 items-center gap-3 px-3 py-2">
               <span className="min-w-0 flex-1">
-                <span className="block break-words">{item.name}</span>
-                <span className="block break-words text-sm text-muted-foreground">{itemSource(item)}</span>
+                <span className="block break-words first-letter:uppercase">{item.name}</span>
+                <span className="block break-words text-sm text-muted-foreground"><ItemSource item={item} /></span>
               </span>
-              <span className="text-sm text-muted-foreground">{formatAmount(item.quantity, item.unit)}</span>
+              <ItemAmount item={item} className="text-sm text-muted-foreground" />
             </li>
           ))}
         </ul>

@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { suggestSection } from '@/lib/ai/grocery-generator'
 import { STORE_SECTIONS } from '@/lib/constants'
 import { createAiBudget, type RunAi } from './ai-budget'
+import { readFood } from './food'
 import type { AiNormalize } from './ingredients'
 import { canonicalizeUnit } from './units'
 
@@ -59,7 +60,8 @@ export function createIngredientNormalizer(model: LanguageModel, run: RunAi = cr
       if (!item?.name.trim()) throw new Error(`AI ingredient normalization returned nothing for line ${i + 1}`)
       const name = item.name.trim()
       // The keyword rules match the household's store, so they win where they apply.
-      const suggested = suggestSection(name)
+      // The unit counts too: a can of tomatoes isn't with the fresh ones.
+      const suggested = suggestSection(readFood(name, canonicalizeUnit(item.unit)).label)
       return {
         name,
         quantity: item.quantity !== null && item.quantity > 0 ? item.quantity : null,

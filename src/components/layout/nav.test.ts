@@ -33,7 +33,7 @@ describe('isCurrentPage', () => {
     ['/trips/abc/review', 'Trips'],
     ['/universal', 'Universal list'],
     ['/recipes/abc/edit', 'Recipes'],
-    ['/simple-meals', 'Simple meals'],
+    ['/simple-meals', 'Saved meals'],
     ['/settings/section-order', 'Settings'],
     ['/plans/abc/grocery-list', 'Meal plans'],
     ['/meal-components', 'Meal components'],

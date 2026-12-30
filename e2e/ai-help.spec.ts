@@ -42,7 +42,7 @@ test('the review says when the AI could not be reached', async ({ page, ai }) =>
 test('the review says nothing about the AI when it answered', async ({ page }) => {
   test.skip(IS_AI_OFF, 'needs the AI to answer')
   const tripId = await pasteAndResolve(page, 'Taco night')
-  await expect(page.getByTestId('row-status-0')).toHaveText('Simple meal')
+  await expect(page.getByTestId('row-status-0')).toHaveText('Manual entry')
   await expect(page.getByTestId('ai-notice')).toHaveCount(0)
   await buildFromReview(page, tripId)
 })

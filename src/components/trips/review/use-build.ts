@@ -1,34 +1,56 @@
 'use client'
 
 import { useState } from 'react'
-import { showError, showMessage, tripsApi } from '../data'
-import { tripName } from '../trip-view'
+import type { LeftoverAnswer } from '@/lib/trips/leftovers'
+import { createFinishAttempt, showError, showMessage, tripsApi, type Trip } from '../data'
 import type { Review } from './use-review'
 
-/**
- * Builds the list, asking first when that finishes the active trip. `onOpenLines`
- * gets the lines the server refused to build with.
- */
-export function useBuild(review: Review, onOpenLines: (lineIds: string[]) => void) {
-  const [isBuilding, setIsBuilding] = useState(false)
-  /** The active trip that would be finished, while asking. */
-  const [activeTripName, setActiveTripName] = useState<string | null>(null)
+const BUILT_BEFORE = 'List built, with the choices you made before the connection was lost.'
 
-  const start = async (confirmFinishActive?: true) => {
-    setActiveTripName(null)
+/**
+ * Builds the list, asking first when that finishes the active trip, and what
+ * becomes of that trip's unbought items. `onOpenLines` gets the lines the server
+ * refused to build with. Without an answer the list may have been built all the
+ * same: what `sayIfBuilt` gets is called if the trip, loaded again, shows that.
+ */
+export function useBuild(review: Review, { onOpenLines, sayIfBuilt }: {
+  onOpenLines: (lineIds: string[]) => void
+  sayIfBuilt: (say: (() => Promise<void>) | null) => void
+}) {
+  const [isBuilding, setIsBuilding] = useState(false)
+  const [attempt] = useState(() => createFinishAttempt())
+  /** The active trip that would be finished, while asking. */
+  const [activeTrip, setActiveTrip] = useState<Trip | null>(null)
+
+  /** Ask, or ask again with the items as they are now. */
+  const ask = async (tripId: string) => {
+    const active = await tripsApi.get(tripId)
+    if (active.ok) setActiveTrip(active.data)
+    else showError(active.message)
+  }
+
+  const start = async (leftovers?: LeftoverAnswer[]) => {
     setIsBuilding(true)
-    const result = await review.build({ confirmFinishActive })
+    // From here on the answer says it, unless there is none again.
+    sayIfBuilt(null)
+    const finishActive = activeTrip && leftovers && { tripId: activeTrip.id, leftovers, finishId: attempt.idFor(leftovers) }
+    const { result, isEarlier } = await review.build(finishActive ? { finishActive } : {})
+    if (!result.ok && (result.reason === 'network' || result.reason === 'server')) {
+      sayIfBuilt(async () => {
+        // The other shopper may have built it meanwhile, with other choices.
+        const finished = activeTrip && (await tripsApi.get(activeTrip.id))
+        showMessage(finished?.ok && attempt.hasChoicesIn(finished.data) ? BUILT_BEFORE : 'List built.')
+      })
+    }
     if (result.ok) {
       // The trip is active now, so the screen goes to its list.
-      showMessage('List built.')
+      showMessage(isEarlier ? BUILT_BEFORE : 'List built.')
       return
     }
-    if (result.reason === 'needs_confirmation') {
-      const { label } = result.activeTrip
-      // Without a label the trip goes by its dates, which only the trip list has.
-      const list = label ? null : await tripsApi.list()
-      setActiveTripName(label ?? (list?.ok && list.data.active ? tripName(list.data.active) : 'the active trip'))
-    }
+    if (result.reason === 'needs_confirmation') await ask(result.activeTrip.id)
+    else if (result.reason === 'leftovers_changed' && activeTrip) await ask(activeTrip.id)
+    // After a lost connection the dialog stays, with the choices made in it.
+    else if (result.reason !== 'network' && result.reason !== 'server') setActiveTrip(null)
     if (result.reason === 'not_buildable') {
       showError(result.message)
       await review.refresh()
@@ -37,5 +59,5 @@ export function useBuild(review: Review, onOpenLines: (lineIds: string[]) => voi
     setIsBuilding(false)
   }
 
-  return { isBuilding, activeTripName, start, cancel: () => setActiveTripName(null) }
+  return { isBuilding, activeTrip, start, cancel: () => setActiveTrip(null) }
 }

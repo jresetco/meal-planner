@@ -15,9 +15,11 @@ import {
   type AiHelpers, type Db, type Failure, type LineMealInput, type LineOutcome, type OutcomeMemory, type Result,
   type TripWithLines,
 } from './common'
+import { changeExtras } from './extras'
 import { knownIngredients, loadRecipeIngredients, writeDerivedItems } from './list'
 import { addTripOnlyItems, collectLooseItems, saveLooseItems } from './loose'
 import { getTrip, type TripDetail } from './read'
+import { loadInitial, newReviewState } from './review-state'
 
 const NO_LINES = 'Paste at least one recipe name'
 const WebAddress = z.url({ protocol: /^https?$/ })
@@ -90,7 +92,7 @@ const newLines = (tripId: string, lines: ResolvedLine[], firstPosition: number) 
  * Change a trip's lines and, when the trip is active, update its list in the
  * same transaction. `newRecipeIds` are recipes the change brings in.
  */
-async function changeLines(
+export async function changeLines(
   householdId: string,
   tripId: string,
   ai: AiHelpers,
@@ -136,22 +138,42 @@ export async function createReviewTrip(
       where: { householdId, isActive: true, defaultTicked: true },
     })
     const looseItems = await collectLooseItems(tx, householdId, [], outline)
+    const details = {
+      label: input.label?.trim() || null,
+      startDate: input.startDate,
+      endDate: input.endDate,
+      recurringItemIds: tickLooseItems(ticked.map(item => item.id), looseItems),
+    }
     const trip = await tx.shoppingTrip.create({
       data: {
+        ...details,
         householdId,
         pastedText: input.text,
-        label: input.label?.trim() || null,
-        startDate: input.startDate,
-        endDate: input.endDate,
         pinToPaprika: input.pinToPaprika,
-        recurringItemIds: tickLooseItems(ticked.map(item => item.id), looseItems),
         looseItems: toJson(looseItems),
+        reviewState: toJson(newReviewState({ ...details, looseItems, lines })),
       },
     })
     await tx.tripRecipe.createMany({ data: newLines(trip.id, lines, 0) })
     return trip.id
   })
   return getTrip(householdId, tripId)
+}
+
+/**
+ * Put a trip under review back to how its list was first resolved. Pantry
+ * staples and recurring buys saved meanwhile stay with the household.
+ */
+export function discardEdits(householdId: string, tripId: string): Promise<Result<TripDetail>> {
+  return changeLines(householdId, tripId, {}, [], async (tx, trip) => {
+    if (trip.status !== 'REVIEW') return wrongStatus('Only a trip under review can go back to how it began')
+    const start = await loadInitial(tx, householdId, trip)
+    if (!start) return invalid('This trip is too old to discard its edits')
+    const { lines, looseItems, ...details } = start.initial
+    await tx.tripRecipe.deleteMany({ where: { tripId } })
+    await tx.tripRecipe.createMany({ data: newLines(tripId, lines, 0) })
+    await tx.shoppingTrip.update({ where: { id: tripId }, data: { ...details, looseItems: toJson(looseItems) } })
+  })
 }
 
 /** A stored line as the meal it was pasted as. */
@@ -218,6 +240,13 @@ export interface LineInput {
   saveSimpleMeal?: boolean
   /** Names of ingredients to leave off the list for this trip; replaces the earlier ones. */
   excludedIngredients?: string[]
+  /**
+   * An ingredient to buy on top of the line's recipe on this trip, with or
+   * without an amount: "2 cups rice". Of several, all are added or none.
+   */
+  addExtra?: string | string[]
+  /** The name of an ingredient listed or added on top of the recipe, to take it off. */
+  removeExtra?: string
   /** Null = as written. */
   servings?: number | null
   sourceUrl?: string | null
@@ -344,7 +373,7 @@ export async function updateLine(
   ]
   const outcome = input.outcome ?? picked.at(0)
   if (picked.length > 1 || (picked.length === 1 && picked[0] !== outcome)) {
-    return invalid('Choose one recipe or simple meal')
+    return invalid('Choose one recipe or manual entry')
   }
   if (servings != null && (!Number.isInteger(servings) || servings < 1 || servings > 100)) {
     return invalid('Servings must be a whole number from 1 to 100')
@@ -354,7 +383,7 @@ export async function updateLine(
   }
   const meal = input.simpleMeal && LineMealSchema.safeParse(input.simpleMeal).data
   if (input.simpleMeal && (!meal || (meal.name !== undefined && !normalizeName(meal.name)))) {
-    return invalid('A simple meal needs a name and at least one ingredient')
+    return invalid('A manual entry needs a name and at least one ingredient')
   }
 
   const before = (await findTrip(prisma, householdId, tripId))?.recipes.find(line => line.id === lineId)
@@ -371,7 +400,7 @@ export async function updateLine(
     if (!line) return notFound('Trip line')
     if (recipeId && !(await tx.recipe.findFirst({ where: { id: recipeId, householdId } }))) return notFound('Recipe')
     if (simpleMealId && !(await tx.simpleMeal.findFirst({ where: { id: simpleMealId, householdId } }))) {
-      return notFound('Simple meal')
+      return notFound('Saved meal')
     }
 
     let next = currentMatch(line)
@@ -385,11 +414,11 @@ export async function updateLine(
     const { draft } = next
     if (draft && (outcome !== undefined || saveSimpleMeal !== undefined)) {
       const normalizedName = normalizeName(draft.name)
-      if (!normalizedName) return invalid('A simple meal needs a name and at least one ingredient')
+      if (!normalizedName) return invalid('A manual entry needs a name and at least one ingredient')
       // Editing the line's own meal is fine; overwriting another saved meal is not.
       const saved = await tx.simpleMeal.findFirst({ where: { householdId, normalizedName } })
       const isOwn = saved !== null && saved.id === next.simpleMealId
-      if (saved && !isOwn && isSaved) return invalid(`A simple meal named "${saved.name}" already exists`)
+      if (saved && !isOwn && isSaved) return invalid(`A saved meal named "${saved.name}" already exists`)
       next = { ...next, simpleMealId: isOwn ? saved.id : null }
       // One name is one meal, so other lines that drafted it get the same edit.
       for (const other of trip.recipes) {
@@ -405,14 +434,17 @@ export async function updateLine(
     const memory = remember(line)
     const isSwitch = input.outcome !== undefined && picked.length === 0
     const earlier = outcome === 'RECIPE' ? memory.recipe : outcome === 'SIMPLE_MEAL' ? memory.simpleMeal : undefined
-    const excludedIngredients = input.excludedIngredients
+    let excludedIngredients = input.excludedIngredients
       ? [...new Set(input.excludedIngredients.map(normalizeItemName).filter(Boolean))]
       : isSwitch ? earlier?.excludedIngredients ?? [] : undefined
     let normalized = outcome === 'RECIPE' && next.recipeId && next.recipeId === memory.recipe?.recipeId
       ? { hash: memory.recipe.normalizedHash, ingredients: memory.recipe.normalizedIngredients ?? null }
       : { hash: line.normalizedHash, ingredients: line.normalizedIngredients as unknown }
-    if (next.recipeId && (excludedIngredients ?? line.excludedIngredients).length > 0) {
-      // Keep the names the user chose from: the AI might name the ingredients differently later.
+    const isExtraChange = input.addExtra !== undefined || input.removeExtra !== undefined
+    if (isExtraChange && !(next.recipeId && next.status === 'MATCHED')) return invalid('Choose a recipe first')
+    let extraItems: string[] | undefined
+    const excluded = excludedIngredients ?? line.excludedIngredients
+    if (next.recipeId && (excluded.length > 0 || isExtraChange)) {
       const recipe = await tx.recipe.findFirst({
         where: { id: next.recipeId, householdId },
         include: { ingredientCache: true },
@@ -421,7 +453,19 @@ export async function updateLine(
         recipeId: next.recipeId, normalizedHash: normalized.hash,
         normalizedIngredients: normalized.ingredients as Prisma.JsonValue,
       }
-      if (recipe) normalized = await knownIngredients([own, ...trip.recipes], recipe)
+      const known = recipe && (await knownIngredients([own, ...trip.recipes], recipe))
+      // Keep the names the user chose from: the AI might name the ingredients differently later.
+      if (known && excluded.length > 0) normalized = known
+      if (known && isExtraChange) {
+        const changed = changeExtras(
+          { extraItems: readExtraItems(line.extraItems), excluded },
+          known.ingredients.map(ing => ing.name),
+          { add: input.addExtra, remove: input.removeExtra }
+        )
+        if (typeof changed === 'string') return invalid(changed)
+        extraItems = changed.extraItems
+        excludedIngredients = changed.excluded
+      }
     }
 
     await tx.tripRecipe.update({
@@ -431,6 +475,7 @@ export async function updateLine(
         sourceUrl,
         saveSimpleMeal,
         excludedIngredients,
+        extraItems: extraItems && (extraItems.length > 0 ? extraItems : Prisma.DbNull),
         kind: next.kind,
         status: next.status,
         confidence: next.confidence,

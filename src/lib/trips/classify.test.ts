@@ -27,7 +27,7 @@ describe('createClassifier', () => {
     expect(await createClassifier(model)('salmon, broccoli')).toEqual({
       kind: 'SIMPLE_MEAL', name: 'Salmon and broccoli', servings: 2,
       ingredients: [
-        { name: 'Salmon', quantity: 1, unit: 'lb', section: 'OTHER', optional: false },
+        { name: 'Salmon', quantity: 1, unit: 'lb', section: 'FROZEN_FISH', optional: false },
         { name: 'broccoli', quantity: null, unit: null, section: 'PRODUCE', optional: true },
       ],
     })

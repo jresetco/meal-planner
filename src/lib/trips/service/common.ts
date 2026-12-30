@@ -7,7 +7,8 @@ import { canBuildTrip, type BuildableLine } from '../lifecycle'
 import type { LooseItem } from '../loose-items'
 import type { AiStructure } from '../parse-lines'
 import { parseItems, type ClassifyLine, type SimpleMealDraft } from '../resolve'
-import { ALL_SECTIONS, type NormalizedIngredient, type TripRecipeKind } from '../types'
+import { sourceKeyName } from '../source-key'
+import { ALL_SECTIONS, type ItemSource, type NormalizedIngredient, type TripRecipeKind } from '../types'
 import { canonicalizeUnit } from '../units'
 
 // ───────────────────────── Results ─────────────────────────
@@ -23,6 +24,10 @@ export type Failure =
   /** Building would finish `activeTrip`; repeat with `confirmFinishActive`. */
   | { ok: false; reason: 'needs_confirmation'; message: string; activeTrip: { id: string; label: string | null } }
   | { ok: false; reason: 'reopen_refused'; message: string }
+  /** The unbought items aren't those the user made choices for. Nothing was saved and the trip isn't finished. */
+  | { ok: false; reason: 'leftovers_changed'; message: string }
+  /** Someone else changed the same thing while this change waited for a connection. Theirs is kept. */
+  | { ok: false; reason: 'changed_elsewhere'; message: string }
 
 export type Result<T> = { ok: true; data: T } | Failure
 
@@ -181,7 +186,7 @@ export function lineExtras(
   return extraIngredients(line.extraItems, simpleMeal)
 }
 
-const LooseItemsSchema: z.ZodType<LooseItem[]> = z.array(z.object({
+export const LooseItemsSchema: z.ZodType<LooseItem[]> = z.array(z.object({
   id: z.string(),
   name: z.string(),
   group: z.string(),
@@ -200,12 +205,24 @@ export function readLooseItems(json: unknown): LooseItem[] {
 export const toJson = (value: object): Prisma.InputJsonValue => value as Prisma.InputJsonValue
 
 /**
- * Normalized name under which section overrides and staples are remembered. A
- * derived item goes by its source key, so a rename on the list doesn't matter.
+ * The name under which section overrides and staples are remembered. A derived
+ * item goes by its source key, so a rename on the list doesn't matter.
  */
 export function rememberedName(item: { name: string; sourceKey: string | null }): string {
-  return item.sourceKey?.slice(0, item.sourceKey.lastIndexOf('|')) || normalizeItemName(item.name)
+  return (item.sourceKey && sourceKeyName(item.sourceKey)) || normalizeItemName(item.name)
 }
+
+const SourcesSchema: z.ZodType<ItemSource[]> = z.array(z.object({
+  recipe: z.string(),
+  name: z.string(),
+  quantity: z.number().nullable(),
+  unit: z.string().nullable(),
+  line: z.string().optional(),
+  packageOz: z.number().optional(),
+}))
+
+/** The amounts a list row is made of, or null on rows that don't have them. */
+export const readSources = (json: unknown): ItemSource[] | null => SourcesSchema.safeParse(json).data ?? null
 
 /** A message when a trip's dates are reversed, else null. */
 export function checkDates(start: Date | null | undefined, end: Date | null | undefined): string | null {

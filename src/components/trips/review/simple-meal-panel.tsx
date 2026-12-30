@@ -1,29 +1,30 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { addNewIngredients } from '../add-new-ingredients'
 import { formatAmount, parseAmount } from '../amounts'
 import { CheckInput } from '../blocks'
 import { showError, type Line, type LineChange } from '../data'
-import { IngredientChecklist } from '../ingredient-checklist'
+import { CheckAll, IngredientChecklist } from '../ingredient-checklist'
+import type { IngredientMarks } from '../mark-buttons'
 import { Tag } from '../tags'
 import { countLabel } from '../trip-view'
 import { MealLink } from './link-panel'
 import {
-  excludedAfterToggle, mealChange, mealItems, scaledItems, sourceTag, withToggled, type MealItem,
+  excludedAfterAll, excludedAfterToggle, mealChange, mealFactor, mealItems, scaledItems, sourceTag, withToggled, type MealItem,
 } from './review-view'
 
 const isSameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
-/** A simple meal's ingredients to tick, add, remove, rename and set amounts for, and whether to save it. */
-export function SimpleMealPanel({ index, line, onChange, noteFor }: {
+/** A manual entry's ingredients to tick, add, remove, rename and set amounts for, and whether to save it. */
+export function SimpleMealPanel({ index, line, onChange, marks }: {
   index: number
   line: Line
   onChange: (change: LineChange) => Promise<boolean>
-  /** Shown in place of an ingredient's amount, e.g. "pantry staple". */
-  noteFor: (name: string) => string | undefined
+  marks: IngredientMarks
 }) {
   // Every edit sends all ingredients, so the next edit must build on the ones still being sent.
   const [unsent, setUnsent] = useState<MealItem[] | null>(null)
@@ -34,6 +35,14 @@ export function SimpleMealPanel({ index, line, onChange, noteFor }: {
   const items = unsent ?? mealItems(line)
   const savedMeal = line.draftSimpleMeal ?? line.simpleMeal
   const source = sourceTag(line)
+  /** For an answer that arrives later; null once the panel is gone. */
+  const latest = useRef<MealItem[] | null>(items)
+  useEffect(() => {
+    latest.current = items
+    return () => {
+      latest.current = null
+    }
+  })
 
   const save = async (next: MealItem[], change: LineChange) => {
     setUnsent(next)
@@ -49,16 +58,20 @@ export function SimpleMealPanel({ index, line, onChange, noteFor }: {
     withToggled(items, k, included),
     { excludedIngredients: excludedAfterToggle(items, k, included) }
   )
-  const add = async (name: string) => {
-    if (items.some(item => isSameName(item.name, name))) {
-      showError(`${name} is already in this meal.`)
-      return false
-    }
-    return edit([...items, { name, quantity: null, unit: null, optional: false, included: true }])
-  }
+  const toggleAll = (included: boolean) => void save(
+    items.map(item => ({ ...item, included })),
+    { excludedIngredients: excludedAfterAll(items, included) }
+  )
+  const add = (lines: string[]) => addNewIngredients(lines, () => latest.current, added => {
+    // The list shows amounts for the chosen servings, so that is how a typed one is meant; the editor says otherwise.
+    const factor = isEditing ? 1 : mealFactor(line)
+    return edit([...(latest.current ?? items), ...added.map(({ name, quantity, unit, optional }): MealItem => ({
+      name, unit, optional, included: true, quantity: quantity === null ? null : quantity / factor,
+    }))])
+  })
   const remove = (k: number) => {
     if (items.length === 1) {
-      showError('A simple meal needs at least one ingredient. Untick it, or remove the meal.')
+      showError('A manual entry needs at least one ingredient. Untick it, or remove the meal.')
       return
     }
     void edit(items.filter((_, n) => n !== k))
@@ -93,13 +106,17 @@ export function SimpleMealPanel({ index, line, onChange, noteFor }: {
             ))}
           </div>
         )}
-        <IngredientChecklist
-          index={index}
-          items={isEditing ? [] : scaledItems(items, line).map(item => ({ ...item, note: noteFor(item.name) }))}
-          onToggle={toggle}
-          onRemove={remove}
-          onAdd={add}
-        />
+        <div>
+          {!isEditing && <CheckAll index={index} items={items} onChange={toggleAll} />}
+          <IngredientChecklist
+            index={index}
+            items={isEditing ? [] : scaledItems(items, line)}
+            marks={marks}
+            onToggle={toggle}
+            onRemove={remove}
+            onAdd={add}
+          />
+        </div>
       </div>
 
       {source && source !== 'Paprika' && (
@@ -209,6 +226,7 @@ function IngredientFields({ ids, item, isTaken, onSave, onRemove }: {
           className="shrink-0"
           data-testid={`ing-remove-${ids}`}
           aria-label={`Remove ${item.name}`}
+          title="Remove"
           onClick={onRemove}
         >
           <X className="h-4 w-4" />

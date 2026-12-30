@@ -5,12 +5,11 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { parseAmount } from '../amounts'
 import type { NewItem } from '../data/types'
-import { StickyBar } from '../sticky-bar'
 
 export const AMOUNT_PROBLEM = 'Enter an amount such as 2, 1½ cups or 3 cans.'
 
-/** Name and optional amount. Stays at the top of a narrow screen while the list scrolls. */
-export function AddItemBar({ onAdd }: {
+/** Name and optional amount of one item. */
+export function AddItemForm({ onAdd }: {
   /** Resolves to whether the item was stored. */
   onAdd: (item: NewItem) => Promise<boolean>
 }) {
@@ -41,37 +40,35 @@ export function AddItemBar({ onAdd }: {
   }
 
   return (
-    <StickyBar>
-      <form onSubmit={submit} noValidate>
-        <div className="flex gap-2">
-          <Input
-            ref={nameInput}
-            data-testid="add-item-name"
-            aria-label="Item name"
-            aria-describedby={problem ? 'add-item-problem' : undefined}
-            placeholder="Add an item"
-            autoComplete="off"
-            maxLength={200}
-            value={name}
-            onChange={event => setName(event.target.value)}
-            className="h-11 min-w-0 flex-1 md:h-10"
-          />
-          <Input
-            ref={amountInput}
-            data-testid="add-item-qty"
-            aria-label="Amount, optional"
-            aria-describedby={problem ? 'add-item-problem' : undefined}
-            placeholder="Amount"
-            autoComplete="off"
-            maxLength={40}
-            value={amount}
-            onChange={event => setAmount(event.target.value)}
-            className="h-11 w-24 shrink-0 md:h-10 md:w-32"
-          />
-          <Button type="submit" data-testid="add-item-btn" className="h-11 shrink-0 md:h-10">Add</Button>
-        </div>
-        {problem && <p id="add-item-problem" role="alert" className="mt-1 text-sm text-red-700">{problem}</p>}
-      </form>
-    </StickyBar>
+    <form onSubmit={submit} noValidate>
+      <div className="flex gap-2">
+        <Input
+          ref={nameInput}
+          data-testid="add-item-name"
+          aria-label="Item name"
+          aria-describedby={problem ? 'add-item-problem' : undefined}
+          placeholder="Add an item"
+          autoComplete="off"
+          maxLength={200}
+          value={name}
+          onChange={event => setName(event.target.value)}
+          className="h-11 min-w-0 flex-1 md:h-10"
+        />
+        <Input
+          ref={amountInput}
+          data-testid="add-item-qty"
+          aria-label="Amount, optional"
+          aria-describedby={problem ? 'add-item-problem' : undefined}
+          placeholder="Amount"
+          autoComplete="off"
+          maxLength={40}
+          value={amount}
+          onChange={event => setAmount(event.target.value)}
+          className="h-11 w-24 shrink-0 md:h-10 md:w-32"
+        />
+        <Button type="submit" data-testid="add-item-btn" className="h-11 shrink-0 md:h-10">Add</Button>
+      </div>
+      {problem && <p id="add-item-problem" role="alert" className="mt-1 text-sm text-red-700">{problem}</p>}
+    </form>
   )
 }

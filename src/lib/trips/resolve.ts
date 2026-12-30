@@ -1,4 +1,6 @@
-import { parseIngredientLine } from './ingredients'
+import { suggestSection } from '@/lib/ai/grocery-generator'
+import { hasPackageSize, parseIngredientLine } from './ingredients'
+import { startsWithOtherNumber } from './loose-items'
 import { stripMarkers, type MealLine, type SourceHint } from './parse-lines'
 import { containsName, nameSimilarity, normalizeName } from './similarity'
 import type { NormalizedIngredient, TripRecipeKind, TripRecipeStatus } from './types'
@@ -59,9 +61,18 @@ type Match = Omit<ResolvedLine, 'sourceLine' | 'sourceHint' | 'extraItems'>
 
 export const DEFAULT_SERVINGS = 2
 
+function parseItem(text: string): NormalizedIngredient | null {
+  const item = text.trim()
+  // The number belongs to the name: "2% milk", "7up".
+  if (startsWithOtherNumber(item) && !hasPackageSize(item)) {
+    return { name: item, quantity: null, unit: null, section: suggestSection(item), optional: false }
+  }
+  return parseIngredientLine(item)
+}
+
 /** Listed items as ingredients. */
 export function parseItems(items: string[]): NormalizedIngredient[] {
-  return items.flatMap(item => parseIngredientLine(item) ?? [])
+  return items.flatMap(item => parseItem(item) ?? [])
 }
 
 interface Candidate {

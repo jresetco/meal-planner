@@ -1,9 +1,11 @@
 /** The trip data as the browser receives it. Types only: nothing here reaches the server code. */
 import type { GroceryItem, PantryStaple, RecurringGroceryItem, UniversalItem } from '@prisma/client'
+import type { LeftoverAnswer } from '@/lib/trips/leftovers'
 import type {
-  BuildInput, ItemInput, LineInput, NewItemInput, RecipeSearchResult, SimpleMealInput, SimpleMealView,
+  BuildInput, HouseholdItemInput, ItemInput,LineInput, NewItemInput, RecipeSearchResult, SimpleMealInput, SimpleMealView,
   TripDetail, TripInput, TripLine, TripSnapshot, TripSummary, UniversalItemInput,
 } from '@/lib/trips/service'
+import type { TypedIngredient } from '@/lib/trips/typed-ingredients'
 import type { StoreSection } from '@/types'
 
 /** A server type after JSON: every Date is an ISO string. */
@@ -29,7 +31,7 @@ export type UniversalListItem = Wire<UniversalItem>
 export type SavedMeal = Wire<SimpleMealView>
 export type RecurringItem = Wire<RecurringGroceryItem>
 export type Staple = Wire<PantryStaple>
-export type { RecipeSearchResult, StoreSection }
+export type { RecipeSearchResult, StoreSection, TypedIngredient as ReadIngredient }
 
 // What the endpoints accept. Dates are "YYYY-MM-DD".
 export type NewTrip = {
@@ -40,7 +42,10 @@ export type NewTrip = {
 }
 export type TripChange = Wire<TripInput>
 export type LineChange = LineInput
-export type BuildOptions = BuildInput
+export type HouseholdItemChange = HouseholdItemInput
+export type BuildOptions = Omit<BuildInput, 'finishActive'> & {
+  finishActive?: { tripId: string; leftovers: LeftoverAnswer[]; finishId?: string }
+}
 export type NewItem = NewItemInput
 export type ItemChange = ItemInput
 export type NewUniversalItem = UniversalItemInput

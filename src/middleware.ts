@@ -9,6 +9,11 @@ const PUBLIC_PATH_PREFIXES: readonly string[] = [
   '/api/auth/verify',
   '/api/auth/logout',
   '/api/health',
+  // A browser updates a service worker only when the file comes without a redirect.
+  '/sw.js',
+  // Browsers and the iPhone's Home Screen ask for the app icon without a session.
+  '/icon.svg',
+  '/apple-icon.png',
 ]
 
 const isPublicPath = (pathname: string): boolean => {
@@ -20,6 +25,12 @@ const isPublicPath = (pathname: string): boolean => {
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl
+
+  // The other file removes the worker for the offline list from every device
+  // that has it. See src/components/trips/README.md.
+  if (pathname === '/sw.js' && process.env.OFFLINE_WORKER === 'off') {
+    return NextResponse.rewrite(new URL('/sw-off.js', request.url))
+  }
 
   if (isPublicPath(pathname)) {
     return NextResponse.next()

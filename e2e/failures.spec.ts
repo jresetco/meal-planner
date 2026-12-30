@@ -4,15 +4,18 @@ import { expect, test } from './pages/test'
 
 const fail = { status: 500, json: { error: 'Test failure' } }
 
-test('a check-off that fails is undone with a message', async ({ page, request, db, expectedErrors }) => {
-  expectedErrors.push(/\/items\/.* 500/)
+// One that gets no proper answer is kept and sent again: see offline.spec.ts.
+test('a check-off that the server refuses is undone with a message', async ({ page, request, db, expectedErrors }) => {
+  expectedErrors.push(/\/items\/.* 400/)
   await openList(page, await buildTrip(request, 'Baked Ziti'))
   const eggs = await item(db, 'eggs')
   await page.route('**/api/trips/*/items/*', route =>
-    route.request().method() === 'PATCH' ? route.fulfill(fail) : route.fallback())
+    route.request().method() === 'PATCH'
+      ? route.fulfill({ status: 400, json: { error: 'Test refusal' } })
+      : route.fallback())
 
   await checkbox(page, eggs.id).click()
-  await expect(page.getByTestId('message')).toBeVisible()
+  await expect(page.getByTestId('message')).toHaveText('Eggs: Test refusal.')
   await expect(checkbox(page, eggs.id)).not.toBeChecked()
   expect((await itemById(db, eggs.id)).isChecked).toBe(false)
 })

@@ -26,7 +26,7 @@ export function Tag({ tone = 'neutral', className, children, ...props }: {
   )
 }
 
-/** How a review line was resolved: Matched, Simple meal, Pick one or Unmatched. */
+/** How a review line was resolved: Matched, Manual entry, Pick one or Unmatched. */
 export function StatusBadge({ line, index }: { line: Line; index: number }) {
   const { label, tone } = lineStatus(line)
   return <Tag tone={tone} data-testid={`row-status-${index}`}>{label}</Tag>

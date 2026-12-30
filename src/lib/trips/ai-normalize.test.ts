@@ -30,6 +30,13 @@ describe('createIngredientNormalizer', () => {
     expect(JSON.stringify(model.doGenerateCalls[0].prompt)).toContain('1 pound salmon')
   })
 
+  it('puts canned food with the cans, and the fresh kind with the produce', async () => {
+    const tomatoes = { ...broccoli, name: 'diced tomatoes', quantity: 2, optional: false }
+    const model = fakeModel([{ ...tomatoes, line: 1, unit: 'cans' }, { ...tomatoes, line: 2, unit: 'cups' }])
+    expect((await createIngredientNormalizer(model)(['2 cans diced tomatoes', '2 cups diced tomatoes'])).map(({ section }) => section))
+      .toEqual(['PASTA_CANNED', 'PRODUCE'])
+  })
+
   it('does not call the model without lines', async () => {
     const model = fakeModel([])
     expect(await createIngredientNormalizer(model)([])).toEqual([])
