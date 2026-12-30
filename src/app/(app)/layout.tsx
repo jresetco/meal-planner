@@ -24,11 +24,18 @@ export default async function AppLayout({
     <div
       // Whose list changes and trip this device keeps. Read by the client code.
       data-account={session ? accountId(session) : undefined}
-      className="flex h-dvh flex-col bg-gray-50 pt-[env(safe-area-inset-top)] md:h-screen md:flex-row print:block print:h-auto"
+      className="flex h-dvh flex-col bg-gray-50 pt-[max(env(safe-area-inset-top),0.75rem)] md:h-screen md:pt-[env(safe-area-inset-top)] md:flex-row print:block print:h-auto print:pt-0"
     >
       {/* First, so that a locked list is locked from the start. */}
       <script dangerouslySetInnerHTML={{ __html: EARLY_LOCK_SCRIPT }} />
       <OfflineSupport hasWorker={hasWorker} />
+      {/* On the Home Screen, iOS 26 and later blur the top of the page unless something fixed, opaque,
+          more than 10 pixels high and as wide as the screen is there. */}
+      <div
+        aria-hidden
+        data-testid="top-edge"
+        className="fixed inset-x-0 top-0 z-20 h-[max(env(safe-area-inset-top),0.75rem)] bg-gray-50 md:hidden print:hidden"
+      />
       <Sidebar />
       {/* While the grocery list is locked for the pocket it only scrolls: no zoom, no pulling to reload. */}
       <main className="min-h-0 flex-1 overflow-auto bg-gray-50 pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] in-[body:has([data-pocket-lock])]:touch-pan-y in-[body:has([data-pocket-lock])]:overscroll-contain md:pb-[env(safe-area-inset-bottom)] md:pl-0 md:in-[body:has([data-pocket-lock])]:pb-[calc(3.5rem+env(safe-area-inset-bottom))] print:overflow-visible print:bg-white">

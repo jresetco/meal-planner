@@ -134,14 +134,15 @@ test('a tap anywhere on a row checks it, a tap on its menu does not', async ({ p
 test('the add panel and the section heading stay at the top without overlapping', async ({ page, request }, info) => {
   await openList(page, await buildTrip(request, WEEK))
   const bar = page.locator('[data-sticky-bar]')
+  const top = (await box(page.locator('main'))).y
   // Tried again, because the heading follows the bar's height a frame later.
   const check = () => expect(async () => {
     const barBounds = await box(bar)
-    expect(barBounds.y).toBe(0)
+    expect(barBounds.y).toBe(top)
     const headings = await page.locator('[data-testid^="section-heading-"]').evaluateAll(elements =>
-      elements.map(element => element.getBoundingClientRect()).map(({ top, bottom }) => ({ top, bottom })))
+      elements.map(element => element.getBoundingClientRect()).map(({ y, bottom }) => ({ y, bottom })))
     // Stuck means flush with the bar; the pixel is the overlap that hides the seam.
-    const stuck = headings.filter(({ top }) => Math.abs(top - (barBounds.height - 1)) < 1)
+    const stuck = headings.filter(({ y }) => Math.abs(y - (top + barBounds.height - 1)) < 1)
     expect(stuck).toHaveLength(1)
     // What shows at that height is the heading, not a row that scrolls by.
     const shown = await page.evaluate(y =>
@@ -171,8 +172,34 @@ test('the add panel and the section heading stay at the top without overlapping'
   // Closed, it takes no room, and the heading goes to the very top.
   await page.getByTestId('add-close-btn').tap()
   await expect(bar).toBeHidden()
-  await expect.poll(() => page.locator('[data-testid^="section-heading-"]').evaluateAll(elements =>
-    elements.some(element => Math.abs(element.getBoundingClientRect().top + 1) < 1))).toBe(true)
+  await expect.poll(() => page.locator('[data-testid^="section-heading-"]').evaluateAll((elements, y) =>
+    elements.some(element => Math.abs(element.getBoundingClientRect().top + 1 - y) < 1), top)).toBe(true)
+})
+
+// iOS blurs the top of a Home Screen app unless such an edge is there. No test browser shows the blur itself.
+test('the top edge is solid, and the page starts below it', async ({ page, request }, info) => {
+  const edge = page.getByTestId('top-edge')
+  const check = async () => {
+    const bounds = await box(edge)
+    expect(bounds).toMatchObject({ x: 0, y: 0, width: 390 })
+    expect(bounds.height).toBeGreaterThan(10)
+    await expect(edge).toHaveCSS('position', 'fixed')
+    // The same color as the page, without transparency.
+    const color = await page.locator('main').evaluate(main => getComputedStyle(main).backgroundColor)
+    expect(color).not.toMatch(/\/|rgba|transparent/)
+    await expect(edge).toHaveCSS('background-color', color)
+    expect((await box(page.locator('main'))).y).toBe(bounds.height)
+    expect(await edge.evaluate(element => document.elementFromPoint(195, 4) === element)).toBe(true)
+  }
+  await page.goto('/universal')
+  await expect(page.getByRole('heading', { name: 'Universal list' })).toBeVisible()
+  await check()
+  await capture(page, info, 'top-edge-universal')
+  await openList(page, await buildTrip(request, WEEK))
+  await check()
+  await scrollTo(page, 300)
+  await check()
+  await capture(page, info, 'top-edge-scrolled')
 })
 
 test('fields are too big for iOS to zoom, and controls big enough for a thumb', async ({ page, request, signedOutPage }, info) => {
@@ -223,6 +250,7 @@ test.describe('on a computer', () => {
   test('the sidebar is there, and nothing sticks to the top', async ({ page, request, db }, info) => {
     await openList(page, await buildTrip(request, WEEK))
     await expect(page.getByTestId('bottom-nav')).toBeHidden()
+    await expect(page.getByTestId('top-edge')).toBeHidden()
     expect(await box(page.locator('main'))).toEqual({ x: 256, y: 0, width: 1024, height: 800 })
     await openAddPanel(page, 'item')
     await expect(page.locator('[data-sticky-bar]')).toHaveCSS('position', 'static')
