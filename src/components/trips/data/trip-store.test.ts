@@ -117,4 +117,10 @@ describe('changeItem', () => {
   it('leaves the need open for other changes', () => {
     expect(changeItem(raised, { section: 'FROZEN' })).toMatchObject({ section: 'FROZEN', needsMore: true })
   })
+
+  it('forgets who checked an item off only when that changes', () => {
+    const checked = item('a', 'Rice', { isChecked: true, checkedByUserId: 'ben' })
+    expect(changeItem(checked, { isChecked: false })).toMatchObject({ isChecked: false, checkedByUserId: null })
+    expect(changeItem(checked, { isChecked: true, name: 'Brown rice' })).toMatchObject({ checkedByUserId: 'ben' })
+  })
 })

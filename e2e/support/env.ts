@@ -11,6 +11,10 @@ export const IS_DEV_SERVER = process.env.E2E_SERVER === 'dev'
 /** `E2E_AI=off` runs the app without a usable AI key. */
 export const IS_AI_OFF = process.env.E2E_AI === 'off'
 
+/** The addresses that may sign in. */
+export const SHOPPER = 'shopper@example.test'
+export const SECOND_SHOPPER = 'second-shopper@example.test'
+
 /** Reported by `/api/health`, to show that the running commit is passed through. */
 export const TEST_COMMIT = 'e2e-test-commit'
 
@@ -27,7 +31,7 @@ function systemEnv(): Record<string, string> {
  * The complete environment of the test app. Next.js fills in unset variables
  * from env files, so everything the app reads is set here, if only to ''.
  */
-export function appEnv(databaseUrl: string, authSecret: string): NodeJS.ProcessEnv {
+export function appEnv(databaseUrl: string, authSecret: string, mailUrl: string): NodeJS.ProcessEnv {
   return {
     ...systemEnv(),
     NODE_ENV: IS_DEV_SERVER ? 'development' : 'production',
@@ -36,12 +40,14 @@ export function appEnv(databaseUrl: string, authSecret: string): NodeJS.ProcessE
     APP_AUTH_SECRET: authSecret,
     APP_AUTH_LINK_SECRET: randomBytes(32).toString('hex'),
     ENCRYPTION_KEY: randomBytes(32).toString('hex'),
-    APP_AUTH_EMAIL: 'shopper@example.test',
-    ALLOWED_EMAILS: '',
+    APP_AUTH_EMAIL: '',
+    ALLOWED_EMAILS: `${SHOPPER},${SECOND_SHOPPER}`,
     APP_AUTH_FROM_EMAIL: '',
     APP_BASE_URL: BASE_URL,
     NEXTAUTH_URL: BASE_URL,
-    RESEND_API_KEY: '',
+    // Emails go to the mail stub, which only keeps them.
+    RESEND_API_KEY: 'test-key',
+    RESEND_BASE_URL: mailUrl,
     AI_PROVIDER: 'openai',
     // Empty instead of unset, so that no env file can supply a real key. The stub refuses it.
     OPENAI_API_KEY: IS_AI_OFF ? '' : 'test-key',

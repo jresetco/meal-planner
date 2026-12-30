@@ -153,11 +153,23 @@ npm run test:watch
 
 ### Authentication
 
-Sign-in is passwordless: a magic link is emailed (via Resend) and exchanged for a
-session cookie signed by `APP_AUTH_SECRET`. Access is gated by a **fail-closed**
-allowlist — if neither `ALLOWED_EMAILS` (comma-separated) nor `APP_AUTH_EMAIL`
-(single email) is configured, no one can sign in. There is no demo / single-user
-bypass mode.
+Sign-in is passwordless: a magic link and an 8-digit code are emailed (via Resend),
+and either one is exchanged for a session cookie signed by `APP_AUTH_SECRET`. The
+code is for an app added to an iPhone Home Screen, which doesn't share Safari's
+cookies. Access is gated by a **fail-closed** allowlist — if neither
+`ALLOWED_EMAILS` (comma-separated) nor `APP_AUTH_EMAIL` (single email, which wins
+when both are set) is configured, no one can sign in. There is no demo /
+single-user bypass mode. Everyone shares one household and has a user record of
+their own, made at the first sign-in.
+
+The rules, in `src/lib/sign-in/`:
+
+- Using the link or the code turns off both. Opening the link isn't using it: that takes a press of "Sign in", so a mail scanner can't use it up. The link expires after 30 minutes, the code after 10.
+- One IP can have 5 emails an hour sent to an address, and has 10 code tries an hour and 20 a day for it. The totals for an address over all IPs are 20 emails an hour and 60 tries a day, so one IP can't lock the owner out. Without a known visitor IP only the totals apply. One IP has 20 requests and 20 tries an hour over all addresses.
+- A code is void after 25 wrong tries; the link keeps working. The chance of guessing a code for one address in a whole year is under 0.5% (worked out in `limits.ts`).
+- The allowlist is checked at every request: an address taken off it is signed out.
+- Answers are the same whether or not an address is allowed. Problems with sending are only in the server log.
+- Codes are stored as keyed hashes, and all counting is in the database, so several server processes can run.
 
 ## Repo Layout
 
@@ -173,7 +185,10 @@ src/
 │   └── settings/       # Settings components
 ├── lib/
 │   ├── ai/             # AI providers, prompts, meal-planner, grocery-generator
-│   ├── auth.ts         # Magic-link sessions + fail-closed email allowlist
+│   ├── allowlist.ts    # Fail-closed email allowlist
+│   ├── auth.ts         # Sessions
+│   ├── sign-in/        # Emailed link and code, rate limits
+│   ├── users.ts        # The household and its people
 │   ├── crypto.ts       # AES-256-GCM for credential encryption at rest
 │   └── paprika/        # Paprika Cloud Sync client
 └── types/

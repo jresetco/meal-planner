@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { draftItem } from '../data/trip-changes'
 import type { Staple, Trip, TripItem } from '../data/types'
-import { findNewStaple, itemSource, listSections, neighborKey } from './list-view'
+import { checkedByOther, findNewStaple, itemSource, listSections, neighborKey } from './list-view'
 
 const item = (id: string, fields: Partial<TripItem> = {}): TripItem => ({ ...draftItem(id, { name: id }), ...fields })
 const sectionOrder: Trip['sectionOrder'] = ['PRODUCE', 'OTHER', 'COSTCO']
@@ -46,6 +46,17 @@ describe('listSections', () => {
 it('names where an item came from', () => {
   expect(itemSource(item('a', { origin: 'RECIPE', mealNames: ['Chili', 'Stew'] }))).toBe('Chili, Stew')
   expect(itemSource(item('a', { origin: 'UNIVERSAL' }))).toBe('Universal')
+})
+
+it('names who checked an item off, when it was someone else', () => {
+  const trip = { shoppers: [{ id: 'ana', name: 'ana' }, { id: 'ben', name: 'Ben' }] }
+  const checked = (checkedByUserId: string | null) => item('a', { isChecked: true, checkedByUserId })
+  expect(checkedByOther(trip, checked('ben'), 'ana')).toBe('Ben')
+  expect(checkedByOther(trip, checked('ana'), 'ana')).toBeNull()
+  // Checked off with a session from before people had records, or not known.
+  expect(checkedByOther(trip, checked('default-user'), 'ana')).toBeNull()
+  expect(checkedByOther(trip, checked(null), 'ana')).toBeNull()
+  expect(checkedByOther(trip, { ...checked('ben'), isChecked: false }, 'ana')).toBeNull()
 })
 
 it('finds the neighbor of a row that leaves', () => {

@@ -1,4 +1,5 @@
 import prisma from '@/lib/db'
+import { userName } from '@/lib/users'
 import type { GroceryItem, StoreSection } from '@prisma/client'
 import { canBuildTrip } from '../lifecycle'
 import type { SimpleMealDraft } from '../resolve'
@@ -82,6 +83,8 @@ export interface TripDetail {
    * unchecked before checked, each A to Z. Null until built.
    */
   items: GroceryItem[] | null
+  /** The people whose ids are in `checkedByUserId`, except the default user, who could be anyone. */
+  shoppers: { id: string; name: string }[]
   /** Every store section, in display order. */
   sectionOrder: StoreSection[]
 }
@@ -99,12 +102,13 @@ export async function getTrip(householdId: string, tripId: string): Promise<Resu
   })
   if (!trip) return notFound('Trip')
 
-  const [candidates, recurring, sectionOrder] = await Promise.all([
+  const [candidates, recurring, sectionOrder, shoppers] = await Promise.all([
     prisma.recipe.findMany({
       where: { householdId, id: { in: trip.recipes.flatMap(line => line.candidateRecipeIds) } },
     }),
     prisma.recurringGroceryItem.findMany({ where: { householdId, isActive: true }, orderBy: { name: 'asc' } }),
     getSectionOrder(householdId),
+    findShoppers(householdId, trip.groceryList?.items ?? []),
   ])
   const choices = new Map(
     candidates.map(r => [r.id, { id: r.id, name: r.name, writtenYield: writtenYieldFor(r) }])
@@ -168,7 +172,18 @@ export async function getTrip(householdId: string, tripId: string): Promise<Resu
       id, name, quantity, unit, section, ticked: trip.recurringItemIds.includes(id),
     })),
     items: trip.groceryList && sortItems(trip.groceryList.items, sectionOrder),
+    shoppers,
     sectionOrder,
+  })
+}
+
+async function findShoppers(householdId: string, items: GroceryItem[]): Promise<TripDetail['shoppers']> {
+  const ids = [...new Set(items.flatMap(item => item.checkedByUserId ?? []))]
+  if (ids.length === 0) return []
+  const users = await prisma.user.findMany({ where: { householdId, id: { in: ids } } })
+  return users.flatMap(user => {
+    const name = userName(user)
+    return name === null ? [] : { id: user.id, name }
   })
 }
 

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   checkEmailAllowed,
@@ -126,6 +127,17 @@ describe('checkEmailAllowed', () => {
       if (result.allowed) return
       expect(result.logMessage).toMatch(/2 entries/)
     })
+  })
+
+  it('lets two people in with the settings from docs/SECRETS.md', () => {
+    const example = /^ALLOWED_EMAILS="(.+)"$/m.exec(readFileSync('docs/SECRETS.md', 'utf8'))?.[1] ?? ''
+    const [first, second, ...others] = example.split(',')
+    expect(others).toEqual([])
+    process.env.ALLOWED_EMAILS = example
+    expect([first, second].map(email => checkEmailAllowed(email).allowed)).toEqual([true, true])
+    // Why APP_AUTH_EMAIL has to be unset.
+    process.env.APP_AUTH_EMAIL = first
+    expect([first, second].map(email => checkEmailAllowed(email).allowed)).toEqual([true, false])
   })
 
   describe('error message clarity (for log triage)', () => {

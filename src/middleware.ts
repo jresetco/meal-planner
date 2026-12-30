@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server'
 import { NextResponse } from 'next/server'
+import { AUTH_ERROR_CODES, checkEmailAllowed } from '@/lib/allowlist'
 import { verifySessionToken, AUTH_COOKIE_NAME } from '@/lib/session-token'
 
 const PUBLIC_PATH_PREFIXES: readonly string[] = [
@@ -7,6 +8,7 @@ const PUBLIC_PATH_PREFIXES: readonly string[] = [
   '/auth/verify',
   '/api/auth/request-link',
   '/api/auth/verify',
+  '/api/auth/verify-code',
   '/api/auth/logout',
   '/api/health',
 ]
@@ -39,8 +41,10 @@ export async function middleware(request: NextRequest) {
   const cookie = request.cookies.get(AUTH_COOKIE_NAME)?.value
   const apiKey = request.headers.get('x-api-key')
 
-  const hasValidSession =
-    Boolean(cookie) && (await verifySessionToken(cookie)) !== null
+  const session = await verifySessionToken(cookie)
+  // An address taken off the allowlist loses its sessions at the next request.
+  const allowlistCheck = session && checkEmailAllowed(session.sub)
+  const hasValidSession = allowlistCheck?.allowed === true
   const hasValidApiKey = apiKey === authSecret
   const isAuthorized = hasValidSession || hasValidApiKey
 
@@ -48,8 +52,15 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next()
   }
 
+  // Without an allowlist nobody gets in. That is a mistake in the deployment, so
+  // it is answered and logged as one.
+  const isMisconfigured = allowlistCheck?.allowed === false && allowlistCheck.code === AUTH_ERROR_CODES.NO_ALLOWLIST
+  if (isMisconfigured) console.error(allowlistCheck.logMessage)
+
   if (pathname.startsWith('/api')) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    return isMisconfigured
+      ? NextResponse.json({ error: 'Auth not configured' }, { status: 500 })
+      : NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
   const loginUrl = new URL('/auth/login', request.url)

@@ -15,7 +15,7 @@ import { BELOW_STICKY } from '../sticky-bar'
 import { countLabel, excludedItems, lineName, sectionLabel, stockItems } from '../trip-view'
 import { AddItemBar } from './add-item-bar'
 import { ExcludedItems, ListSections, type RowHandlers } from './list-sections'
-import { findNewStaple, listSections, neighborKey, type Row } from './list-view'
+import { checkedByOther, findNewStaple, listSections, neighborKey, type Row } from './list-view'
 import { ResolveDialog } from './resolve-dialog'
 import { StockBlock } from './stock-block'
 import { TripProgress } from './trip-progress'
@@ -35,7 +35,11 @@ function showLateMessage(text: string) {
 }
 
 /** The active trip's list and everything that changes it. */
-export function ActiveList({ trip, store }: { trip: Trip; store: ReturnType<typeof useTrip> }) {
+export function ActiveList({ trip, store, viewerId }: {
+  trip: Trip
+  store: ReturnType<typeof useTrip>
+  viewerId: string
+}) {
   const { updateItem, addItem, updateLine, removeLine, rowId } = store
   const [tab, setTab] = useState<Tab>('active')
   /** The row being edited, as it was when the edit began. */
@@ -186,7 +190,12 @@ export function ActiveList({ trip, store }: { trip: Trip; store: ReturnType<type
         </TabsList>
         <TabsContent value="active" data-focus-id="list" className="space-y-4 md:space-y-6">
           <StockBlock rows={stock} onAnswer={answerStock} />
-          <ListSections sections={sections} sectionOrder={trip.sectionOrder} handlers={handlers} />
+          <ListSections
+            sections={sections}
+            sectionOrder={trip.sectionOrder}
+            checkedBy={item => checkedByOther(trip, item, viewerId)}
+            handlers={handlers}
+          />
           {sections.length === 0 && (
             <p className="py-8 text-center text-sm text-muted-foreground">Nothing on the list yet. Add an item above.</p>
           )}

@@ -21,9 +21,11 @@ export interface RowHandlers {
 }
 
 /** The list by store section, other stores last under their own heading. */
-export function ListSections({ sections, sectionOrder, handlers }: {
+export function ListSections({ sections, sectionOrder, checkedBy, handlers }: {
   sections: SectionRows[]
   sectionOrder: StoreSection[]
+  /** The name to show as having checked an item off, if any. */
+  checkedBy: (item: TripItem) => string | null
   handlers?: RowHandlers
 }) {
   const block = ({ section, rows, left }: SectionRows, Heading: 'h2' | 'h3') => (
@@ -48,6 +50,7 @@ export function ListSections({ sections, sectionOrder, handlers }: {
                 rowKey={row.key}
                 item={row.item}
                 sections={sectionOrder}
+                checkedBy={checkedBy(row.item)}
                 onCheck={handlers && (isChecked => handlers.onCheck(row, isChecked))}
                 actions={handlers?.actionsFor(row)}
               />

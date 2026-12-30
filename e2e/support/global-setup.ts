@@ -3,9 +3,10 @@ import { startAiStub } from './ai-stub'
 import { assertPortFree, startApp } from './app-server'
 import { connect, createTestDatabase } from './database'
 import { AI_STUB_PORT, APP_PORT, appEnv } from './env'
+import { startMailStub } from './mail-stub'
 import { resetHousehold } from './seed'
 
-/** Playwright's global setup: a new seeded database, the AI stub and the app. Returns the teardown. */
+/** Playwright's global setup: a new seeded database, the AI and mail stubs and the app. Returns the teardown. */
 export default async function globalSetup(): Promise<() => Promise<void>> {
   await assertPortFree(APP_PORT)
   await assertPortFree(AI_STUB_PORT)
@@ -19,14 +20,20 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   await prisma.$disconnect()
 
   const stub = await startAiStub(AI_STUB_PORT)
+  const mailStub = await startMailStub()
+  process.env.E2E_MAIL_URL = mailStub.url
+  const closeStubs = async () => {
+    await stub.close()
+    await mailStub.close()
+  }
   try {
-    const app = await startApp(appEnv(process.env.DATABASE_URL, process.env.APP_AUTH_SECRET))
+    const app = await startApp(appEnv(process.env.DATABASE_URL, process.env.APP_AUTH_SECRET, mailStub.url))
     return async () => {
       await app.stop()
-      await stub.close()
+      await closeStubs()
     }
   } catch (error) {
-    await stub.close()
+    await closeStubs()
     throw error
   }
 }

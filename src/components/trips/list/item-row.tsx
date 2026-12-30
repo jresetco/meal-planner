@@ -24,10 +24,12 @@ export function NeedsMoreTag({ item }: { item: TripItem }) {
 const placeOf = (item: TripItem) => `${item.section} ${item.isChecked}`
 
 /** One item to buy. The label covers everything but the menu, so a tap on the row checks it off. */
-export function ItemRow({ rowKey, item, sections, onCheck, actions }: {
+export function ItemRow({ rowKey, item, sections, checkedBy, onCheck, actions }: {
   rowKey: string
   item: TripItem
   sections: StoreSection[]
+  /** The other person who checked it off, if one did. */
+  checkedBy: string | null
   /** Left out, with `actions`, on a finished trip. */
   onCheck?: (isChecked: boolean) => void
   actions?: ItemActions
@@ -63,6 +65,7 @@ export function ItemRow({ rowKey, item, sections, onCheck, actions }: {
             )}
             {item.needsMore && <> <NeedsMoreTag item={item} /></>}
             {isEdited && <> <Tag>edited</Tag></>}
+            {checkedBy && <span data-testid={`checked-by-${item.id}`} className="block text-xs">Checked by {checkedBy}</span>}
           </span>
         </span>
         <span className={cn('max-w-[40%] break-words text-right text-sm tabular-nums', text)}>

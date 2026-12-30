@@ -39,6 +39,12 @@ const ORIGINS = { MANUAL: 'Manual', RECURRING: 'Recurring', UNIVERSAL: 'Universa
 export const itemSource = (item: TripItem): string =>
   item.origin === 'RECIPE' ? item.mealNames.join(', ') : ORIGINS[item.origin]
 
+/** Who checked an item off, when it was someone other than the person looking. */
+export function checkedByOther(trip: Pick<Trip, 'shoppers'>, item: TripItem, viewerId: string): string | null {
+  if (!item.isChecked || item.checkedByUserId === viewerId) return null
+  return trip.shoppers.find(shopper => shopper.id === item.checkedByUserId)?.name ?? null
+}
+
 /** The key to go to when a row leaves the list: the one after it, else the one before. */
 export function neighborKey(keys: string[], key: string): string | null {
   const index = keys.indexOf(key)

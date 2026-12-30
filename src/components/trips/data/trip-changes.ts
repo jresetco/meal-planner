@@ -23,6 +23,8 @@ export function changeItem(item: TripItem, change: ItemChange): TripItem {
       ...(!item.userEditedQuantity && !isAmountEdit && { quantity: item.derivedQuantity, unit: item.derivedUnit }),
     }),
     ...(isAmountEdit && { userEditedQuantity: true }),
+    // Whoever checked it off before no longer counts.
+    ...(fields.isChecked !== undefined && fields.isChecked !== item.isChecked && { checkedByUserId: null }),
     ...without(fields),
     ...(keepUntilBought && { origin: 'UNIVERSAL' as const }),
   }

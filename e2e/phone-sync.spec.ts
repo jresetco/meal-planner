@@ -2,6 +2,9 @@ import type { Page } from '@playwright/test'
 import { buildTrip, createTrip, finishTrip, item, itemById, items, listInOrder, tripStatus } from './pages/data'
 import { box, capture, expect, PHONE, scrollTo, scrollTop, test } from './pages/phone'
 import { checkbox, expectListOrder, openList, row } from './pages/screens'
+import { enterCode, requestEmailHere, signInByCode } from './pages/sign-in'
+import { SECOND_SHOPPER, SHOPPER } from './support/env'
+import { createSessionToken } from '@/lib/session-token'
 
 test.use(PHONE)
 
@@ -44,7 +47,7 @@ test('two shoppers check different items at the same time and see each other\'s'
   await expectListOrder(page, db)
   await expectListOrder(partner, db)
 
-  // Unchecking, adding and changing arrive too. Nobody is named: both sign-ins are the same user today.
+  // Unchecking, adding and changing arrive too. Nobody is named: both sessions are from before people had user records.
   await checkbox(partner, mine[0].id).tap()
   await partner.getByTestId('add-item-name').fill('Birthday candles')
   await partner.getByTestId('add-item-btn').tap()
@@ -52,6 +55,68 @@ test('two shoppers check different items at the same time and see each other\'s'
   await expect(page.getByText('Birthday candles')).toBeVisible(SOON)
   await expect(page.getByText(/second-shopper|Default User|checked by/i)).toHaveCount(0)
 })
+
+test('who checked an item off arrives with the sync, without a reload', async ({ page, partner, mail, request, db }, info) => {
+  await signInByCode(page, mail, SHOPPER)
+  await signInByCode(partner, mail, SECOND_SHOPPER)
+  const tripId = await buildTrip(request, WEEK)
+  await Promise.all([openList(page, tripId), openList(partner, tripId)])
+  // Gone if a page is loaded again.
+  for (const phone of [page, partner]) await phone.evaluate(() => Object.assign(window, { wasNotReloaded: true }))
+  const [eggs, milk] = [await item(db, 'eggs'), await item(db, 'milk')]
+  const checkedBy = (phone: Page, id: string) => phone.getByTestId(`checked-by-${id}`)
+
+  await checkbox(partner, eggs.id).tap()
+  await expect(checkedBy(page, eggs.id)).toHaveText('Checked by second-shopper', SOON)
+  await capture(page, info, 'checked-by')
+  await checkbox(page, milk.id).tap()
+  await expect(checkedBy(partner, milk.id)).toHaveText('Checked by shopper', SOON)
+  // Nobody is told about their own.
+  await expect(checkedBy(partner, eggs.id)).toHaveCount(0)
+  await expect(checkedBy(page, milk.id)).toHaveCount(0)
+
+  // Unchecked here and checked again: now it was this shopper.
+  await checkbox(page, eggs.id).tap()
+  await expect(checkbox(partner, eggs.id)).not.toBeChecked(SOON)
+  await checkbox(page, eggs.id).tap()
+  await expect(checkedBy(partner, eggs.id)).toHaveText('Checked by shopper', SOON)
+  await expect(checkedBy(page, eggs.id)).toHaveCount(0)
+  for (const phone of [page, partner]) expect(await phone.evaluate(() => 'wasNotReloaded' in window)).toBe(true)
+})
+
+for (const { title, session } of [
+  // The allowlist of the running app can't be changed: this address is as good as taken off it.
+  { title: 'whose address was taken off the allowlist', session: () => createSessionToken('removed@example.test') },
+  { title: 'that expired', session: () => createSessionToken(SHOPPER, -60) },
+]) {
+  test(`a session ${title} while the list is open leads to sign-in and back to the list`, async ({
+    page, context, mail, request, db, expectedErrors,
+  }) => {
+    expectedErrors.push(/\/api\/trips\/active.* 401 /)
+    const tripId = await buildTrip(request, WEEK)
+    const eggs = await item(db, 'eggs')
+    await openList(page, tripId)
+    const polls = countPolls(page)
+    await expect.poll(() => polls.length, SOON).toBeGreaterThan(0)
+
+    const [cookie] = await context.cookies()
+    await context.addCookies([{ ...cookie, value: await session() }])
+    const notice = page.getByTestId('sync-problem')
+    await expect(notice).toHaveText('You are signed out. Sign in', SOON)
+    // It stops asking, and never says that the connection is gone.
+    const count = polls.length
+    await page.waitForTimeout(6_000)
+    expect(polls.length).toBe(count)
+    await expect(notice).toHaveText('You are signed out. Sign in')
+
+    await notice.getByRole('link', { name: 'Sign in' }).tap()
+    await expect(page).toHaveURL(/\/auth\/login\?from=/)
+    await enterCode(page, (await requestEmailHere(page, mail, SHOPPER)).code)
+    await expect(page).toHaveURL(new RegExp(`/trips/${tripId}$`))
+    await expect(checkbox(page, eggs.id)).toBeVisible()
+    await expect(notice).toHaveCount(0)
+  })
+}
 
 test('changes from the other phone leave an open editor and the scroll position alone', async ({ page, partner, request, db }, info) => {
   const tripId = await buildTrip(request, WEEK)
