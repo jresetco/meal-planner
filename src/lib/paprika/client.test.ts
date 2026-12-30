@@ -72,3 +72,22 @@ describe('PaprikaClient.getRecipesDetailed', () => {
     expect((await client.getRecipes({ retry: fast })).map((r) => r.uid)).toEqual(['b'])
   })
 })
+
+describe('PaprikaClient.getSyncStatus', () => {
+  function clientReturning(response: Response) {
+    vi.stubGlobal('fetch', vi.fn(async () => response))
+    const client = new PaprikaClient()
+    Object.assign(client, { token: 'test-token' })
+    return client
+  }
+
+  it('returns the numeric counters', async () => {
+    const client = clientReturning(Response.json({ result: { recipes: 412, categories: 9, junk: 'x' } }))
+    await expect(client.getSyncStatus()).resolves.toEqual({ recipes: 412, categories: 9 })
+  })
+
+  it('throws PaprikaHttpError on failure', async () => {
+    const client = clientReturning(new Response('nope', { status: 503 }))
+    await expect(client.getSyncStatus()).rejects.toMatchObject({ status: 503 })
+  })
+})
