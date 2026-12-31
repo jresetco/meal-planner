@@ -16,7 +16,11 @@ const PUBLIC_PATH_PREFIXES: readonly string[] = [
   '/apple-icon.png',
 ]
 
+// Exact match only. This route checks its own key (IMPORT_API_KEY).
+const IMPORT_PATH = '/api/import/youtube'
+
 const isPublicPath = (pathname: string): boolean => {
+  if (pathname === IMPORT_PATH) return true
   for (const prefix of PUBLIC_PATH_PREFIXES) {
     if (pathname.startsWith(prefix)) return true
   }

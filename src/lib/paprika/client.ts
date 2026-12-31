@@ -5,6 +5,8 @@
  * - https://github.com/Syfaro/paprika-rs
  */
 
+import { gzipSync } from 'node:zlib'
+import type { PaprikaRecipePayload } from './recipe-payload'
 import {
   fetchRecipesResilient,
   parseRetryAfter,
@@ -57,6 +59,17 @@ export interface PaprikaRecipeManifest {
   hash: string
   in_trash?: boolean
 }
+
+/** Paprika answered with an error, so nothing was stored. The message is Paprika's own. */
+export class PaprikaRefusedError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'PaprikaRefusedError'
+  }
+}
+
+/** Shorter than for downloads: an import has to finish within Railway's 5-minute limit. */
+const RECIPE_WRITE_TIMEOUT_MS = 40_000
 
 /** Per-request timeout for a single recipe download. */
 const RECIPE_REQUEST_TIMEOUT_MS = 90_000
@@ -395,6 +408,108 @@ export class PaprikaClient {
 
     return data.result
   }
+
+  /**
+   * Look up one recipe before writing it. Reads the full list, trashed recipes included. Throws
+   * if Paprika cannot be read, so a failed lookup is never mistaken for "absent".
+   */
+  async findRecipe(uid: string): Promise<{ state: 'absent' | 'trashed' } | { state: 'found'; recipe: PaprikaRecipe }> {
+    if (!this.token) {
+      throw new Error('Not authenticated. Call login() first.')
+    }
+
+    const response = await fetch(`${this.baseUrl}/sync/recipes/`, {
+      headers: { Authorization: `Bearer ${this.token}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(RECIPE_REQUEST_TIMEOUT_MS),
+    })
+    if (!response.ok) {
+      throw new PaprikaHttpError(
+        `Failed to read the recipe list from Paprika: ${response.status}`,
+        response.status,
+        parseRetryAfter(response.headers.get('retry-after'))
+      )
+    }
+    const data = await response.json().catch(() => null)
+    if (!Array.isArray(data?.result)) {
+      throw new PaprikaInvalidResponseError('Invalid response format for the recipe list')
+    }
+
+    // An empty list is more likely a fault than an empty account, and a wrong "absent" could overwrite
+    if (!data.result.length) throw new PaprikaInvalidResponseError('Paprika sent an empty recipe list')
+
+    const entry = (data.result as PaprikaRecipeManifest[]).find((r) => r.uid?.toUpperCase() === uid.toUpperCase())
+    if (!entry) return { state: 'absent' }
+    if (entry.in_trash) return { state: 'trashed' }
+    const recipe = await this.getRecipe(entry.uid)
+    return recipe.in_trash ? { state: 'trashed' } : { state: 'found', recipe }
+  }
+
+  /**
+   * Create or overwrite one recipe. `payload` must hold Paprika's full field set
+   * (see recipe-payload.ts); the API stores exactly what it is sent.
+   * Paprika takes the recipe as gzipped JSON in a multipart field named "data". A photo goes in the
+   * same request as "photo_upload", under the filename stored in payload.photo. This format comes
+   * from community notes, which disagree about photos, and has not been tried on a live account.
+   * One attempt only: retrying writes could trip Paprika's throttling for the regular sync.
+   */
+  async saveRecipe(payload: PaprikaRecipePayload, photo?: Uint8Array): Promise<void> {
+    if (!this.token) {
+      throw new Error('Not authenticated. Call login() first.')
+    }
+
+    const form = new FormData()
+    form.append('data', new Blob([new Uint8Array(gzipSync(JSON.stringify(payload)))]), 'data')
+    if (photo) {
+      if (!payload.photo) throw new Error('payload.photo must name the photo being uploaded')
+      form.append('photo_upload', new Blob([new Uint8Array(photo)], { type: 'image/jpeg' }), payload.photo)
+    }
+
+    const response = await fetch(`${this.baseUrl}/sync/recipe/${payload.uid}/`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${this.token}`, Accept: 'application/json' },
+      body: form,
+      signal: AbortSignal.timeout(RECIPE_WRITE_TIMEOUT_MS),
+    })
+
+    const text = await response.text().catch(() => '')
+    if (!response.ok) {
+      throw new PaprikaHttpError(
+        `Paprika rejected the recipe: ${response.status} ${text.substring(0, 200)}`,
+        response.status,
+        parseRetryAfter(response.headers.get('retry-after'))
+      )
+    }
+
+    // Paprika reports some failures as HTTP 200 with an "error" object; success is {"result": true}.
+    let data: { result?: unknown; error?: { message?: string } | string } | null = null
+    try {
+      data = JSON.parse(text)
+    } catch {
+      // handled below
+    }
+    if (data?.result !== true) {
+      if (data?.error) {
+        const reason = typeof data.error === 'string' ? data.error : data.error.message
+        throw new PaprikaRefusedError(`Paprika did not accept the recipe: ${(reason ?? 'no reason given').substring(0, 200)}`)
+      }
+      // Neither yes nor no: the recipe may have been stored
+      throw new PaprikaInvalidResponseError('Paprika sent an unclear answer to the save')
+    }
+  }
+
+  /** Ask Paprika to tell signed-in devices to sync now. */
+  async notifyDevices(): Promise<void> {
+    if (!this.token) {
+      throw new Error('Not authenticated. Call login() first.')
+    }
+    const response = await fetch(`${this.baseUrl}/sync/notify/`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${this.token}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(15_000),
+    })
+    if (!response.ok) throw new PaprikaHttpError(`Paprika notify failed: ${response.status}`, response.status)
+  }
+
   /**
    * Filter recipes by rating and categories.
    * - Recipe categories from Paprika API are UUIDs, not names. Pass categoryMap (uid->name) to filter by name.
