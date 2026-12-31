@@ -51,6 +51,26 @@ describe('runPaprikaSync', () => {
     )
   })
 
+  it('stores Paprika\'s yield text and reads servings from it, also for recipes already in the app', async () => {
+    const { client } = fakeClient({
+      a: { ...recipe('a', PLANNER), servings: ' Serves 6 ' },
+      c: { ...recipe('c', PLANNER), servings: '8 slices' },
+      d: { ...recipe('d', PLANNER), servings: '' },
+    })
+
+    await runPaprikaSync({
+      householdId: 'hh',
+      paprika: client,
+      settings: { paprikaCategories: ['*Add to Meal Planner App'], paprikaMinRating: null },
+      onProgress: () => {},
+    })
+
+    expect(db.recipe.update.mock.calls[0][0].data).toMatchObject({ yieldText: 'Serves 6', servings: 6 })
+    const created = db.recipe.create.mock.calls.map((c) => c[0].data)
+    expect(created.find((d) => d.name === 'Recipe c')).toMatchObject({ yieldText: '8 slices', servings: 8 })
+    expect(created.find((d) => d.name === 'Recipe d')).toMatchObject({ yieldText: null, servings: 2 })
+  })
+
   it('refetches same-hash recipes so category-only moves are picked up, and reports progress', async () => {
     const { client, fetched } = fakeClient({
       a: recipe('a', PLANNER),

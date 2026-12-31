@@ -7,6 +7,7 @@ import {
   ensureAllIngredientsPresent,
   mergeRecurringItems,
   applySynonyms,
+  GroceryItemSchema,
   type GeneratedGroceryItem,
 } from './grocery-generator'
 
@@ -545,5 +546,24 @@ describe('isOptional flag preservation through post-processes', () => {
     const synth = out.find(i => i.name === 'sesame seeds')!
     expect(synth).toBeDefined()
     expect(synth.isOptional).toBe(true)
+  })
+})
+
+it('the planner\'s model cannot choose Costco, which is the household\'s choice', () => {
+  expect(GroceryItemSchema.safeParse(gItem('rice', { section: 'PRODUCE' })).success).toBe(true)
+  expect(GroceryItemSchema.safeParse(gItem('rice', { section: 'COSTCO' })).success).toBe(false)
+})
+
+describe('suggestSection: names that contain a word of another section', () => {
+  it.each<[string, string[]]>([
+    ['SPICES', ['black pepper', 'pepper', 'salt', 'kosher salt', 'cayenne pepper', 'red pepper flakes', 'garlic powder', 'dried basil', 'bay leaves', 'sesame seeds', 'taco seasoning']],
+    ['PRODUCE', ['bell peppers', 'red pepper', 'garlic', 'fresh basil', 'blackberries', 'chives', 'brussels sprouts', 'jalapeños', 'green beans']],
+    ['PANTRY', ['avocado oil', 'vegetable oil', 'cornstarch', 'bread crumbs', 'baking powder', 'coconut aminos']],
+    ['PASTA_CANNED', ['crushed tomatoes', 'canned diced tomatoes', 'basil pesto']],
+    ['EGGS_DAIRY', ['whole milk', 'half and half', 'salted butter']],
+    ['DELI_CHEESE', ['sharp cheddar cheese', 'cotija', 'smoked salmon']],
+    ['FROZEN_FISH', ['salmon', 'cod fillets', 'shrimp']],
+  ])('%s', (section, names) => {
+    expect(names.map(name => [name, suggestSection(name)])).toEqual(names.map(name => [name, section]))
   })
 })

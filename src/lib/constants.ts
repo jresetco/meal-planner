@@ -12,6 +12,7 @@ export const STORE_SECTIONS = [
   { value: 'PASTA_CANNED', label: 'Pasta & Canned Goods' },
   { value: 'ASIAN_MEXICAN', label: 'Asian/Mexican' },
   { value: 'ASIAN_STORE', label: 'Asian Store' },
+  { value: 'COSTCO', label: 'Costco' },
   { value: 'BEVERAGES', label: 'Beverages' },
   { value: 'OTHER', label: 'Other' },
 ] as const

@@ -12,6 +12,7 @@ const UpsertRecurringSchema = z.object({
   section: z.nativeEnum(StoreSection).optional(),
   notes: z.string().max(500).nullable().optional(),
   isActive: z.boolean().optional(),
+  defaultTicked: z.boolean().optional(),
 })
 
 // GET /api/settings/recurring-grocery - List all recurring items (active + inactive)
@@ -61,6 +62,7 @@ export async function POST(request: NextRequest) {
       section: body.section ?? StoreSection.OTHER,
       notes: body.notes?.trim() || null,
       isActive: body.isActive ?? true,
+      defaultTicked: body.defaultTicked,
     },
     update: {
       quantity: body.quantity ?? null,
@@ -68,6 +70,7 @@ export async function POST(request: NextRequest) {
       section: body.section ?? StoreSection.OTHER,
       notes: body.notes?.trim() || null,
       isActive: body.isActive ?? true,
+      defaultTicked: body.defaultTicked,
     },
   })
 

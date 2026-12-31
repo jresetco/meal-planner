@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -15,26 +15,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { ArrowLeft, Trash2, Repeat } from 'lucide-react'
+import { ArrowLeft, Trash2 } from 'lucide-react'
+import { RecurringIcon } from '@/components/household-icons'
 import { STORE_SECTION_LABELS } from '@/types'
 import type { StoreSection } from '@/types'
-
-interface RecurringItem {
-  id: string
-  name: string
-  quantity: number | null
-  unit: string | null
-  section: StoreSection
-  notes: string | null
-  isActive: boolean
-}
+import { ErrorBlock, MessageArea, slug } from '@/components/trips'
+import { recurringApi, useResource, type RecurringChange, type RecurringItem } from '@/components/trips/data'
 
 const SECTIONS = Object.keys(STORE_SECTION_LABELS) as StoreSection[]
 
 export default function RecurringGroceryPage() {
   const router = useRouter()
-  const [items, setItems] = useState<RecurringItem[]>([])
-  const [isLoading, setIsLoading] = useState(true)
+  const { data, error: loadError, refresh, mutate } = useResource(recurringApi.list)
+  const items = data ?? []
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -43,23 +36,6 @@ export default function RecurringGroceryPage() {
   const [draftUnit, setDraftUnit] = useState('')
   const [draftSection, setDraftSection] = useState<StoreSection>('OTHER')
   const [draftNotes, setDraftNotes] = useState('')
-
-  useEffect(() => {
-    fetchItems()
-  }, [])
-
-  async function fetchItems() {
-    try {
-      const res = await fetch('/api/settings/recurring-grocery', { cache: 'no-store' })
-      if (res.ok) {
-        setItems(await res.json())
-      }
-    } catch (e) {
-      console.error('Failed to fetch recurring items', e)
-    } finally {
-      setIsLoading(false)
-    }
-  }
 
   const resetDraft = () => {
     setDraftName('')
@@ -79,56 +55,32 @@ export default function RecurringGroceryPage() {
     }
     setAdding(true)
     setError(null)
-    try {
-      const res = await fetch('/api/settings/recurring-grocery', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name,
-          quantity: qty,
-          unit: draftUnit.trim() || null,
-          section: draftSection,
-          notes: draftNotes.trim() || null,
-          isActive: true,
-        }),
-      })
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}))
-        throw new Error(body.error || 'Failed to add recurring item')
-      }
-      resetDraft()
-      await fetchItems()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to add recurring item')
-    } finally {
-      setAdding(false)
-    }
+    const result = await mutate({
+      send: () => recurringApi.save({
+        name,
+        quantity: qty,
+        unit: draftUnit.trim() || null,
+        section: draftSection,
+        notes: draftNotes.trim() || null,
+        isActive: true,
+      }),
+      commit: (all, saved) => [...all.filter(i => i.id !== saved.id), saved]
+        .sort((a, b) => Number(b.isActive) - Number(a.isActive) || a.name.localeCompare(b.name)),
+    })
+    setAdding(false)
+    if (result.ok) resetDraft()
   }
 
-  async function handleToggleActive(item: RecurringItem) {
-    const next = !item.isActive
-    setItems(prev => prev.map(i => i.id === item.id ? { ...i, isActive: next } : i))
-    try {
-      await fetch(`/api/settings/recurring-grocery/${item.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isActive: next }),
-      })
-    } catch (e) {
-      setItems(prev => prev.map(i => i.id === item.id ? { ...i, isActive: !next } : i))
-      console.error(e)
-    }
-  }
+  const handleChange = (item: RecurringItem, change: RecurringChange) =>
+    void mutate({
+      optimistic: all => all.map(i => i.id === item.id ? { ...i, ...change } : i),
+      send: () => recurringApi.update(item.id, change),
+      commit: (all, saved) => all.map(i => i.id === saved.id ? saved : i),
+    })
 
-  async function handleDelete(item: RecurringItem) {
-    setItems(prev => prev.filter(i => i.id !== item.id))
-    try {
-      const res = await fetch(`/api/settings/recurring-grocery/${item.id}`, { method: 'DELETE' })
-      if (!res.ok) throw new Error('delete failed')
-    } catch (e) {
-      console.error(e)
-      await fetchItems()
-    }
+  const handleDelete = (item: RecurringItem) => {
+    const drop = (all: RecurringItem[]) => all.filter(i => i.id !== item.id)
+    void mutate({ optimistic: drop, send: () => recurringApi.remove(item.id), commit: drop })
   }
 
   const activeCount = items.filter(i => i.isActive).length
@@ -141,11 +93,11 @@ export default function RecurringGroceryPage() {
         </Button>
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
-            <Repeat className="h-6 w-6 text-emerald-600" />
+            <RecurringIcon className="h-6 w-6 text-emerald-600" />
             Recurring Grocery Items
           </h1>
           <p className="text-muted-foreground text-sm">
-            {activeCount} active · automatically added to every new grocery list
+            {activeCount} active · added to planner grocery lists and offered on every trip
           </p>
         </div>
       </div>
@@ -223,9 +175,14 @@ export default function RecurringGroceryPage() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Your recurring items</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            The switch on the left turns an item on or off. &quot;Ticked by default&quot; sets whether its box starts ticked when you review a new trip.
+          </p>
         </CardHeader>
         <CardContent className="space-y-2">
-          {isLoading ? (
+          {loadError && !data ? (
+            <ErrorBlock error={loadError} onRetry={refresh} />
+          ) : !data ? (
             <div className="space-y-2">
               {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-12" />)}
             </div>
@@ -239,10 +196,11 @@ export default function RecurringGroceryPage() {
                 <li key={item.id} className="flex items-center gap-3 py-2">
                   <Switch
                     checked={item.isActive}
-                    onCheckedChange={() => handleToggleActive(item)}
+                    onCheckedChange={isActive => handleChange(item, { isActive })}
                     aria-label={`Toggle ${item.name}`}
                   />
-                  <div className="flex-1 min-w-0">
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
+                  <div className="min-w-0 flex-1 basis-40">
                     <p className={`font-medium ${item.isActive ? '' : 'text-muted-foreground line-through'}`}>
                       {item.name}
                       {(item.quantity || item.unit) && (
@@ -255,6 +213,17 @@ export default function RecurringGroceryPage() {
                       {STORE_SECTION_LABELS[item.section]}
                       {item.notes && ` · ${item.notes}`}
                     </p>
+                  </div>
+                  <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <Switch
+                      checked={item.defaultTicked}
+                      disabled={!item.isActive}
+                      onCheckedChange={defaultTicked => handleChange(item, { defaultTicked })}
+                      data-testid={`recurring-default-${slug(item.name)}`}
+                      aria-label={`${item.name} ticked by default`}
+                    />
+                    Ticked by default
+                  </label>
                   </div>
                   <Button
                     variant="ghost"
@@ -270,6 +239,7 @@ export default function RecurringGroceryPage() {
           )}
         </CardContent>
       </Card>
+      <MessageArea />
     </div>
   )
 }

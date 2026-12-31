@@ -17,19 +17,21 @@ import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { UnifiedRulesEditor } from '@/components/shared/unified-rules-editor'
 import { HistoricalUpload } from '@/components/settings/historical-upload'
+import { PantryIcon, RecurringIcon } from '@/components/household-icons'
+import { MessageArea } from '@/components/trips'
+import { Staples } from '@/components/trips/settings/staples'
 import {
   ChefHat,
-  ShoppingCart,
   Clock,
   Plus,
   X,
   Save,
   RefreshCw,
-  Repeat,
   Merge,
   ChevronRight,
+  ListOrdered,
 } from 'lucide-react'
-import type { PantryStaple, HistoricalPlan } from '@/types'
+import type { HistoricalPlan } from '@/types'
 
 interface MealSettings {
   paprikaEmail: string | null
@@ -44,9 +46,7 @@ interface MealSettings {
 }
 
 export default function SettingsPage() {
-  const [staples, setStaples] = useState<PantryStaple[]>([])
   const [historicalPlans, setHistoricalPlans] = useState<HistoricalPlan[]>([])
-  const [newStaple, setNewStaple] = useState('')
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
   const [isSyncing, setIsSyncing] = useState(false)
@@ -81,9 +81,8 @@ export default function SettingsPage() {
 
   const fetchData = async () => {
     try {
-      const [settingsRes, staplesRes, historicalRes] = await Promise.all([
+      const [settingsRes, historicalRes] = await Promise.all([
         fetch('/api/settings/meal'),
-        fetch('/api/settings/staples'),
         fetch('/api/settings/historical'),
       ])
       
@@ -103,11 +102,6 @@ export default function SettingsPage() {
         setPaprikaPasswordDraft('')
       }
       
-      if (staplesRes.ok) {
-        const staplesData = await staplesRes.json()
-        setStaples(staplesData)
-      }
-
       if (historicalRes.ok) {
         const historicalData = await historicalRes.json()
         setHistoricalPlans(historicalData)
@@ -289,40 +283,6 @@ export default function SettingsPage() {
       alert('Failed to save settings')
     } finally {
       setIsSaving(false)
-    }
-  }
-
-  const handleAddStaple = async () => {
-    if (!newStaple.trim()) return
-    
-    try {
-      const response = await fetch('/api/settings/staples', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ingredientName: newStaple.toLowerCase().trim() }),
-      })
-      
-      if (response.ok) {
-        const staple = await response.json()
-        setStaples([...staples, staple])
-        setNewStaple('')
-      }
-    } catch (error) {
-      console.error('Error adding staple:', error)
-    }
-  }
-
-  const handleRemoveStaple = async (stapleId: string) => {
-    try {
-      const response = await fetch(`/api/settings/staples/${stapleId}`, {
-        method: 'DELETE',
-      })
-      
-      if (response.ok) {
-        setStaples(staples.filter((s) => s.id !== stapleId))
-      }
-    } catch (error) {
-      console.error('Error removing staple:', error)
     }
   }
 
@@ -558,71 +518,15 @@ export default function SettingsPage() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <ShoppingCart className="h-5 w-5" />
+            <PantryIcon className="h-5 w-5" />
             Pantry Staples
           </CardTitle>
           <CardDescription>
-            Ingredients that are always in your pantry and will be excluded from grocery lists
+            &quot;Always have&quot; is left off your lists. &quot;Check first&quot; asks on each trip whether you still have it.
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex gap-2">
-            <Input
-              placeholder="e.g., salt, olive oil, pepper"
-              value={newStaple}
-              onChange={(e) => setNewStaple(e.target.value)}
-              onKeyPress={(e) => e.key === 'Enter' && handleAddStaple()}
-            />
-            <Button onClick={handleAddStaple} disabled={!newStaple.trim()}>
-              <Plus className="mr-2 h-4 w-4" />
-              Add
-            </Button>
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            {staples.map((staple) => (
-              <Badge
-                key={staple.id}
-                variant="secondary"
-                className="pl-3 pr-1 py-1 flex items-center gap-1"
-              >
-                {staple.ingredientName}
-                <button
-                  className="ml-1 hover:bg-muted rounded-full p-0.5"
-                  onClick={() => handleRemoveStaple(staple.id)}
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </Badge>
-            ))}
-          </div>
-
-          {staples.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              No pantry staples yet. Add items like salt, oil, and common spices.
-            </p>
-          )}
-
-          {/* Common suggestions */}
-          <div className="pt-2 border-t">
-            <p className="text-sm font-medium mb-2">Quick add:</p>
-            <div className="flex flex-wrap gap-2">
-              {['salt', 'pepper', 'olive oil', 'butter', 'garlic', 'onion'].map((item) => (
-                <Button
-                  key={item}
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setNewStaple(item)
-                    handleAddStaple()
-                  }}
-                  disabled={staples.some((s) => s.ingredientName === item)}
-                >
-                  + {item}
-                </Button>
-              ))}
-            </div>
-          </div>
+        <CardContent>
+          <Staples />
         </CardContent>
       </Card>
 
@@ -632,13 +536,31 @@ export default function SettingsPage() {
           <CardHeader>
             <CardTitle className="flex items-center justify-between">
               <span className="flex items-center gap-2">
-                <Repeat className="h-5 w-5" />
+                <RecurringIcon className="h-5 w-5" />
                 Recurring Grocery Items
               </span>
               <ChevronRight className="h-5 w-5 text-muted-foreground group-hover:text-emerald-600 transition-colors" />
             </CardTitle>
             <CardDescription>
-              Items that are automatically added to every new grocery list (milk, eggs, weekly favorites)
+              Items you buy most weeks (milk, eggs, weekly favorites), and which of them start ticked on a new trip
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      </Link>
+
+      {/* Section Order */}
+      <Link href="/settings/section-order" data-testid="section-order-link" className="block group">
+        <Card className="hover:border-emerald-300 transition-colors">
+          <CardHeader>
+            <CardTitle className="flex items-center justify-between">
+              <span className="flex items-center gap-2">
+                <ListOrdered className="h-5 w-5" />
+                Section Order
+              </span>
+              <ChevronRight className="h-5 w-5 text-muted-foreground group-hover:text-emerald-600 transition-colors" />
+            </CardTitle>
+            <CardDescription>
+              Put the store sections in the order you walk your store
             </CardDescription>
           </CardHeader>
         </Card>
@@ -661,6 +583,8 @@ export default function SettingsPage() {
           </CardHeader>
         </Card>
       </Link>
+
+      <MessageArea />
     </div>
   )
 }

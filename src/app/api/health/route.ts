@@ -15,5 +15,6 @@ export async function GET() {
   } catch {
     dbOk = false
   }
-  return NextResponse.json({ ok: true, db: dbOk, ts: Date.now() }, { status: 200 })
+  const commit = process.env.RAILWAY_GIT_COMMIT_SHA ?? null
+  return NextResponse.json({ ok: true, db: dbOk, ts: Date.now(), commit }, { status: 200 })
 }

@@ -260,6 +260,42 @@ export class PaprikaClient {
   }
 
   /**
+   * Get Paprika's per-type change counters (recipes, categories, photos, ...).
+   * One cheap request; a counter goes up when that type of data changes.
+   */
+  async getSyncStatus(): Promise<Record<string, number>> {
+    if (!this.token) {
+      throw new Error('Not authenticated. Call login() first.')
+    }
+
+    const response = await fetch(`${this.baseUrl}/sync/status/`, {
+      headers: {
+        Authorization: `Bearer ${this.token}`,
+        Accept: 'application/json',
+      },
+    })
+
+    if (!response.ok) {
+      const errorText = await response.text().catch(() => '')
+      throw new PaprikaHttpError(
+        `Failed to fetch sync status from Paprika: ${response.status} ${errorText.substring(0, 200)}`,
+        response.status,
+        parseRetryAfter(response.headers.get('retry-after'))
+      )
+    }
+
+    const data = await response.json()
+    const raw = data?.result ?? data
+    const counters: Record<string, number> = {}
+    if (raw && typeof raw === 'object') {
+      for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+        if (typeof value === 'number') counters[key] = value
+      }
+    }
+    return counters
+  }
+
+  /**
    * Get recipe manifest (uid + hash only). The /sync/recipes/ endpoint returns minimal data.
    * Used for incremental sync: compare hashes to skip unchanged recipes.
    */

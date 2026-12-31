@@ -6,6 +6,7 @@ import { logValidationFailure } from '@/lib/logger'
 
 const CreateStapleSchema = z.object({
   ingredientName: z.string().min(1).max(500),
+  mode: z.enum(['ALWAYS_HAVE', 'CHECK_FIRST']).optional(),
 })
 
 // GET /api/settings/staples - Get all pantry staples
@@ -50,9 +51,11 @@ export async function POST(request: NextRequest) {
       householdId: session.user.householdId,
       ingredientName: body.ingredientName.toLowerCase().trim(),
       isActive: true,
+      mode: body.mode,
     },
     update: {
       isActive: true,
+      mode: body.mode,
     },
   })
 

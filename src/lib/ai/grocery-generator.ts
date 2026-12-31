@@ -1,10 +1,11 @@
 import { generateObject } from 'ai'
 import { z } from 'zod'
 import { getSimpleModel } from './provider'
+import { normalizeItemName } from '@/lib/trips/item-name'
 import type { StoreSection } from '@/types'
 
 // Schema for parsed and merged grocery items
-const GroceryItemSchema = z.object({
+export const GroceryItemSchema = z.object({
   name: z.string().describe('Standardized ingredient name'),
   quantities: z.array(z.object({
     amount: z.number().nullable(),
@@ -17,6 +18,7 @@ const GroceryItemSchema = z.object({
     canMerge: z.boolean().describe('Whether the quantities could be merged'),
     displayText: z.string().describe('Human-readable quantity text'),
   }),
+  // Without COSTCO: buying something there is the household's choice, never a guess.
   section: z.enum([
     'BREAD_BAKERY',
     'DELI_CHEESE',
@@ -52,8 +54,8 @@ const GroceryListSchema = z.object({
   })).describe('Items that could not be merged due to incompatible units'),
 })
 
-export type GeneratedGroceryItem = z.infer<typeof GroceryItemSchema>
-export type GeneratedGroceryList = z.infer<typeof GroceryListSchema>
+export type GeneratedGroceryItem = Omit<z.infer<typeof GroceryItemSchema>, 'section'> & { section: StoreSection }
+export type GeneratedGroceryList = Omit<z.infer<typeof GroceryListSchema>, 'items'> & { items: GeneratedGroceryItem[] }
 
 // ───────────────────────── Deterministic post-processing ─────────────────────────
 // The LLM is the primary engine for naming/merging/categorization, but it is
@@ -62,41 +64,7 @@ export type GeneratedGroceryList = z.infer<typeof GroceryListSchema>
 // helpers below run AFTER the LLM and make those failure modes impossible by
 // construction. Each is a pure function with unit-test coverage.
 
-/**
- * Normalize an ingredient/recurring name for equality comparison: lowercase,
- * collapse whitespace, strip a trailing parenthetical (prep modifiers like
- * "(diced, whole)"), and singularize a trailing "s"/"es" so "eggs" === "egg"
- * and "tomatoes" === "tomato". Intentionally conservative — only the final
- * token is singularized, and only when it's long enough that dropping the "s"
- * can't produce a near-empty stem.
- */
-export function normalizeItemName(raw: string): string {
-  let name = raw.toLowerCase().trim()
-  // Drop trailing parenthetical prep modifiers, e.g. "lettuce (shredded)".
-  name = name.replace(/\s*\([^)]*\)\s*$/, '').trim()
-  name = name.replace(/\s+/g, ' ')
-  if (!name) return name
-  // Singularize only the last word. The goal is a stable canonical form for
-  // equality (so "tomato" and "tomatoes" collapse), not grammatically perfect
-  // English — but the common produce plurals are handled explicitly.
-  const parts = name.split(' ')
-  const last = parts[parts.length - 1]
-  let singular = last
-  if (/[^aeiou]oes$/.test(last)) {
-    singular = last.slice(0, -2) // tomatoes -> tomato, potatoes -> potato
-  } else if (last.length > 4 && /(ss|x|z|ch|sh)es$/.test(last)) {
-    singular = last.slice(0, -2) // boxes -> box, dishes -> dish, glasses -> glass
-  } else if (
-    last.length > 3 &&
-    last.endsWith('s') &&
-    // Don't strip non-plural -s endings: -ss (glass), -us (hummus), -is (basis).
-    !/(ss|us|is)$/.test(last)
-  ) {
-    singular = last.slice(0, -1) // eggs -> egg, carrots -> carrot
-  }
-  parts[parts.length - 1] = singular
-  return parts.join(' ')
-}
+export { normalizeItemName }
 
 export interface SynonymMealForRewrite {
   name: string
@@ -701,6 +669,24 @@ export function _clearSuggestSectionCache() {
 }
 
 function computeSection(name: string): StoreSection {
+  // ── Before everything: names that contain another section's word ("pepper"
+  //    is a vegetable in the plural, black pepper is a spice).
+  if (!/\bfurikake\b/.test(name) && (
+    /\b(black|white|cayenne|aleppo|ground|cracked|lemon|szechuan|sichuan) pepper\b(?!s)|\bpeppercorns?\b|\bcayenne\b|\bpepper flakes?\b|\bchili flakes?\b|\bcrushed red pepper\b|^pepper$/.test(name) ||
+    /\b(garlic|onion|ginger|chili|chipotle|curry|turmeric|mustard|mushroom) (powder|granules)\b|\b(powdered|granulated) (garlic|onion|ginger)\b/.test(name) ||
+    /\bdried (?:minced |chopped )?(basil|parsley|oregano|thyme|rosemary|sage|dill|mint|tarragon|marjoram|onions?|garlic|herbs?|bay)\b|\bbay lea(f|ves)\b/.test(name) ||
+    /\b(allspice|cardamom|ground coriander|coriander seeds?|fennel seeds?|cumin seeds?|sesame seeds?|saffron|mace|garam masala|garlic salt|celery salt|ground (cloves|ginger|cinnamon)|seasoning)\b/.test(name) ||
+    /^(?:(?:kosher|sea|table|fine|coarse|flaky|himalayan|pink|seasoned)\s+)*salt$/.test(name)
+  )) {
+    return 'SPICES'
+  }
+  if (/\b(?:cooking|baking) spray\b|\boil$|\b(corn ?starch|cornflour|baking (?:powder|soda)|yeast|coconut aminos?|tahini|bread ?crumbs?|panko|tartar sauce|shredded coconut|broth|stock|bouillon|peanuts?|cocoa powder|popcorn kernels|groats|couscous|farro|barley|lentils)$/.test(name)) return 'PANTRY'
+  if (/\b(crushed|canned|stewed|pur[eé]ed|sun[- ]dried) (?:\w+ )?tomato(es)?\b|\b(macaroni|elbows|spam)\b|\btomato pur[eé]e\b|\bpesto\b|\b(canned|crushed) (corn|pineapple|pumpkin|peaches|pears|green beans)\b|\b(ravioli|orzo|gnocchi|tortellini|linguine|fettuccine|lasagna)\b/.test(name)) return 'PASTA_CANNED'
+  if (/^(?:whole |skim |2% |1% |nonfat |low[- ]fat )?milk$|\b(half and half|half & half)\b/.test(name)) return 'EGGS_DAIRY'
+  if (/\b(smoked salmon|lox)\b/.test(name)) return 'DELI_CHEESE'
+  if (/^(?!canned)(?:.* )?(salmon|tilapia|cod|halibut|haddock|trout|snapper|sea bass|mahi mahi|sablefish|swordfish|shrimps?|prawns?|scallops?)(?: fil(?:l)?ets?)?$/.test(name)) return 'FROZEN_FISH'
+  if (/\b(cheddar|monterey jack|pepper jack|cotija|gouda|gruyere|provolone|swiss cheese|blue cheese|havarti|manchego|halloumi)\b/.test(name)) return 'DELI_CHEESE'
+
   // ── 0. Asian grocery store — items bought at a dedicated Asian market. Runs
   //       BEFORE both ASIAN_MEXICAN and the pantry/produce matchers so staples
   //       like rice and oyster sauce route here instead of PANTRY/ASIAN_MEXICAN.
@@ -716,7 +702,7 @@ function computeSection(name: string): StoreSection {
 
   // Asian/Mexican — must beat the pantry/produce single-word matchers below.
   // (oyster sauce moved to ASIAN_STORE above.)
-  if (/\b(soy sauce|hoisin|fish sauce|sriracha|curry paste|miso|gochujang|sambal|coconut milk|salsa|taco shells?|crunchy shells?|thai chili|dried chili|chili peppers?|tortilla chips?)\b/.test(name)) {
+  if (/\b(soy sauce|hoisin|fish sauce|sriracha|curry paste|miso|gochujang|sambal|coconut milk|salsa|taco shells?|crunchy shells?|thai chili|dried chili|chili peppers?|tortilla chips?|tamari|chili (?:crisp|crunch|oil)|doubanjiang|gochugaru)\b/.test(name)) {
     return 'ASIAN_MEXICAN'
   }
 
@@ -726,6 +712,10 @@ function computeSection(name: string): StoreSection {
   if (/\b(chicken broth|chicken stock|beef broth|beef stock|vegetable broth|vegetable stock|bone broth)\b/.test(name)) return 'PANTRY'
   if (/\b(tomato sauce|tomato paste|marinara|alfredo sauce|pizza sauce)\b/.test(name)) return 'PASTA_CANNED'
   if (/\b(orange juice|apple juice|grape juice|cranberry juice|grapefruit juice|tomato juice|lemonade)\b/.test(name)) return 'BEVERAGES'
+
+  // "Sweet chili garlic sauce" and "apple cider vinegar" are bottles.
+  if (/\b(sauce|vinegar|dressing|vinaigrette|ketchup|mustard|mayonnaise)$/.test(name)) return 'PANTRY'
+  if (/\b(cashews?|pecans?|walnuts?|pistachios?|hazelnuts?|macadamias?|pine nuts?|pinenuts?|medjool dates?|dates?|raisins?|potato starch|ghee|pretzels?)$/.test(name)) return 'PANTRY'
 
   // ── 2. Frozen-fish (most specific frozen) → FROZEN (general) ──
   if (/\bfrozen (fish|salmon|tilapia|cod|shrimp|seafood|mahi|tuna)s?\b/.test(name)) {
@@ -751,7 +741,7 @@ function computeSection(name: string): StoreSection {
   }
 
   // ── 6. Produce — plural-aware (mushrooms, carrots, tomatoes, ...) ──
-  if (/\b(lettuce|tomatoes?|onions?|garlic|peppers?|carrots?|celery|potatoes?|broccoli|spinach|kale|cucumbers?|zucchinis?|squash|mushrooms?|avocados?|lemons?|limes?|oranges?|apples?|bananas?|berries|berry|fruits?|vegetables?|herbs?|cilantro|parsley|basil|mint|ginger|radishes?|beets?|cabbage|asparagus|shallots?|green onions?|salad mix|arugula)\b/.test(name)) {
+  if (/\b(lettuce|tomato(?:es)?|onions?|garlic|peppers?|carrots?|celery|potato(?:es)?|broccoli|spinach|kale|cucumbers?|zucchinis?|squash|mushrooms?|avocados?|lemons?|limes?|oranges?|apples?|bananas?|berries|berry|fruits?|vegetables?|herbs?|cilantro|parsley|basil|mint|ginger|radish(?:es)?|microgreens|kimchi|beets?|cabbage|asparagus|shallots?|green onions?|salad mix|arugula|scallions?|leeks?|chives?|dill(?! (?:sauce|pickles?))|rosemary|sage|fresh thyme|fresh oregano|tarragon|corn on the cob|ears? of corn|sweet corn|corn|brussels? sprouts?|cauliflower|eggplants?|jalape(?:n|ñ)os?|serranos?|poblanos?|snap peas?|snow peas?|green beans?|bok choy|bean sprouts?|daikon|turnips?|parsnips?|fennel|edible flowers|blackberries|blueberries|strawberries|raspberries|cranberries|cherries|grapes?|mangos?|mangoes|pineapples?|peach(?:es)?|pears?|plums?|melons?|watermelons?|cantaloupes?|kiwis?|pomegranates?|grapefruits?)\b/.test(name)) {
     return 'PRODUCE'
   }
 
