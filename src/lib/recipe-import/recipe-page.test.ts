@@ -146,3 +146,47 @@ describe('fetchRecipePage', () => {
     await expect(fetchRecipePage(PAGE)).rejects.toThrow('HTTP 403')
   })
 })
+
+describe('ingredient groups', () => {
+  const list = ['1 tbsp sesame oil', '2 cups rice', '1/4 cup sesame oil', '1 tsp ginger']
+  const data = ld(JSON.stringify(recipe({ recipeIngredient: list })))
+  const li = (text: string) => `<li class="i"><span>${text}</span></li>`
+  const ingredients = (body: string) => parseRecipeFromHtml(`<ul>${li('Home')}${li('About')}</ul><h2>Toast</h2>${body}${data}`, PAGE)!.ingredients
+  const items = [li('1 tablespoon <a href="/x">sesame oil</a>'), li('2 cups rice (day old)'), li('¼ cup sesame oil'), li('1 teaspoon ginger')]
+
+  it('copies the headings from the page', () => {
+    expect(ingredients(`<h3>Ingredients <button>2x</button></h3><h4>crispy rice</h4><ul>${items[0]}${items[1]}</ul><h4>Dressing:</h4><ul>${items[2]}${items[3]}</ul>`))
+      .toEqual(['Crispy rice:', list[0], list[1], 'Dressing:', list[2], list[3]])
+  })
+
+  it('leaves a first group without a name alone', () => {
+    expect(ingredients(`<h3>Ingredients</h3><ul>${items[0]}${items[1]}</ul><h4>Dressing</h4><ul>${items[2]}${items[3]}</ul>`))
+      .toEqual([list[0], list[1], 'Dressing:', list[2], list[3]])
+  })
+
+  it.each([
+    ['there are no groups', `<h3>Shopping</h3><ul>${items.join('')}</ul>`],
+    ['the page lists something else', `<h4>A</h4><ul>${li('beef')}${li('pork')}</ul><h4>B</h4><ul>${li('fish')}${li('eggs')}</ul>`],
+    ['the page has no list', '<p>none</p>'],
+  ])('changes nothing when %s', (_label, body) => {
+    expect(ingredients(body)).toEqual(list)
+  })
+
+  it('stays fast on a crafted page', () => {
+    const started = Date.now()
+    const same = Array.from({ length: 200 }, () => 'rice')
+    parseRecipeFromHtml(ld(JSON.stringify(recipe({ recipeIngredient: [...same, 'beef'] }))) + '<li>rice<h4>'.repeat(100_000), PAGE)
+    expect(Date.now() - started).toBeLessThan(3000)
+  })
+
+  it('adds a missing space between sentences', () => {
+    expect(parse({ recipeInstructions: 'Add salt and nutmeg.Add garlic. Bake at 1.5 bar.' }).directions).toEqual(['Add salt and nutmeg. Add garlic. Bake at 1.5 bar.'])
+  })
+})
+
+it('adds up the total time only when the page gives both parts and no total', () => {
+  expect(parse({ prepTime: 'PT10M', cookTime: 'PT1H30M' }).totalTime).toBe('1 hr 40 min')
+  expect(parse({ prepTime: 'PT10M', cookTime: 'PT30M', totalTime: 'PT2H' }).totalTime).toBe('2 hr')
+  expect(parse({ cookTime: 'PT30M' }).totalTime).toBe('')
+  expect(parse({ prepTime: 'a while', cookTime: 'PT30M' }).totalTime).toBe('')
+})

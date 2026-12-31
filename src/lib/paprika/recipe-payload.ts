@@ -123,6 +123,25 @@ export function buildRecipePayload(
   })
 }
 
+/**
+ * Replace the imported content of a stored recipe. Everything else on it stays: rating, favorite,
+ * photo, creation date and any categories added by hand.
+ */
+export function updateRecipePayload(
+  stored: { uid: string; categories?: string[] | null },
+  content: PaprikaRecipeContent
+): PaprikaRecipePayload {
+  if (stored.uid !== content.uid) throw new Error('The stored recipe has a different uid')
+  const kept = Object.fromEntries(Object.entries(stored).filter(([, v]) => v !== undefined && v !== null))
+  const added = Object.fromEntries(Object.entries(content).filter(([k, v]) => v !== undefined && k !== 'created'))
+  return withHash({
+    ...buildRecipePayload(content),
+    ...kept,
+    ...added,
+    categories: [...new Set([...(stored.categories ?? []), ...(content.categories ?? [])])],
+  })
+}
+
 /** Point a payload at a JPEG that will be uploaded with it. */
 export function withPhoto(recipe: PaprikaRecipePayload, jpeg: Uint8Array): PaprikaRecipePayload {
   return withHash({ ...recipe, photo: `${randomUUID().toUpperCase()}.jpg`, photo_hash: sha256(jpeg) })

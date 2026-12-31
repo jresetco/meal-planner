@@ -26,7 +26,7 @@ export interface VideoInfo {
 
 export interface ParsedRecipe {
   name: string
-  /** One line per ingredient, as written by the source. */
+  /** One line per ingredient, as written by the source. A line ending in a colon ("Dressing:") names the group below it. */
   ingredients: string[]
   /** One entry per step. */
   directions: string[]

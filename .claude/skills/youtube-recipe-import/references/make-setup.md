@@ -18,7 +18,7 @@ Make.com cannot run a Claude skill, so it calls the same app endpoint the skill 
 
 The `url` value can be the bare link or text that contains one, such as a Todoist task title, as long as the text has no double quotes, backslashes, tabs or line breaks. If it might, build the body with Make's "Create JSON" module.
 
-Optional body fields: `"dryRun": true` previews without saving, and `"force": true` rebuilds a recipe that was imported before and overwrites edits made in Paprika.
+Optional body fields: `"dryRun": true` previews without saving, and `"force": true` imports a video again, replacing that recipe's text, notes and photo in Paprika, including edits. Leave the quotes off `true`, or the request is refused.
 
 Copy the key from the Keychain yourself. Treat the scenario as holding a password: do not share or export it with the key filled in.
 
@@ -26,13 +26,13 @@ Copy the key from the Keychain yourself. Treat the scenario as holding a passwor
 
 HTTP 200 for anything the app could finish, including "no recipe found". Useful fields are `status`, `recipe.name`, `recipePageUrl`, `needsReview`, `reviewTask.title` and `reviewTask.description`.
 
-Other codes: 400 bad link, 401 wrong key, 404 video not available, 502 Paprika failed, 503 not configured.
+Other codes: 400 bad link or body, 401 wrong key, 404 video not available, 409 this or another video is being imported, 429 more than 100 imports today, 500 unexpected error, 502 Paprika failed, 503 not configured, 504 took too long and saved nothing.
 
-Sending the same video again is safe. It returns `already_imported` and changes nothing, so Make.com can retry a failed run.
+Sending the same video again is safe. It returns `already_imported` and changes nothing, so you can run a failed one again. Make.com does not retry by itself with this setup. After a 502, wait a few minutes first. `already_imported` has no `recipe`; the name is in `paprika.name`.
 
 ## Todoist review task
 
-Add a Todoist "Create a Task" module after the HTTP module, with a filter between them: `needsReview` equals `true`. Map the task's content to `reviewTask.title` and its description to `reviewTask.description`. This is what makes sure an estimated or missing recipe gets checked. Sending the same recipe-less video twice creates the task twice, because this step does not look for an existing one.
+Add a Todoist "Create a Task" module after the HTTP module, with a filter between them: `needsReview` equals `true`. Map the task's content to `reviewTask.title` and its description to `reviewTask.description`. This is what makes sure an estimated or missing recipe gets checked. Sending a video again creates the task again if no recipe was found, or if the recipe's notes still have a "TO CHECK" line, because this step does not look for an existing task.
 
 ## Starting point
 
@@ -42,5 +42,5 @@ Add a Todoist "Create a Task" module after the HTTP module, with a filter betwee
 
 1. Set `"dryRun": true` in the body and run once with a real link.
 2. Check that `recipe.ingredients` looks right.
-3. Remove `dryRun`, run again, and check the recipe in Paprika.
+3. Remove `dryRun`, run again, and check the recipe, its photo and both labels in the Paprika app.
 4. In the scenario settings, turn on the option that keeps data confidential, so the key and recipe text stay out of the run history. The blueprint leaves it off because step 2 needs to see the output.

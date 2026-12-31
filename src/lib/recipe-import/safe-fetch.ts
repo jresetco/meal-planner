@@ -117,7 +117,7 @@ function checkUrl(raw: string, base?: URL): URL {
 
 type Hop =
   | { redirect: string }
-  | { redirect?: undefined; status: number; contentType: string; body: string }
+  | { redirect?: undefined; status: number; contentType: string; body: Buffer }
 
 function decoderFor(encoding: string, firstByte: number): Transform | null {
   switch (encoding) {
@@ -234,7 +234,7 @@ function fetchHop(url: URL, maxBytes: number, signal: AbortSignal): Promise<Hop>
       }
       const contentType = res.headers['content-type'] ?? ''
       readBody(res, maxBytes).then(
-        (body) => settle(() => resolve({ status, contentType, body: decodeText(body, contentType) })),
+        (body) => settle(() => resolve({ status, contentType, body })),
         (err) => settle(() => reject(err)),
       )
     })
@@ -242,10 +242,16 @@ function fetchHop(url: URL, maxBytes: number, signal: AbortSignal): Promise<Hop>
   })
 }
 
-export async function safeFetchText(
+interface FetchLimits {
+  maxBytes?: number
+  timeoutMs?: number
+  maxRedirects?: number
+}
+
+export async function safeFetchBytes(
   url: string,
-  opts: { maxBytes?: number; timeoutMs?: number; maxRedirects?: number } = {},
-): Promise<{ url: string; status: number; contentType: string; body: string }> {
+  opts: FetchLimits = {},
+): Promise<{ url: string; status: number; contentType: string; body: Buffer }> {
   const { maxBytes = DEFAULT_MAX_BYTES, timeoutMs = DEFAULT_TIMEOUT_MS, maxRedirects = DEFAULT_MAX_REDIRECTS } = opts
   const deadline = new AbortController()
   const timer = setTimeout(() => deadline.abort(), timeoutMs)
@@ -260,4 +266,12 @@ export async function safeFetchText(
   } finally {
     clearTimeout(timer)
   }
+}
+
+export async function safeFetchText(
+  url: string,
+  opts: FetchLimits = {},
+): Promise<{ url: string; status: number; contentType: string; body: string }> {
+  const { body, ...rest } = await safeFetchBytes(url, opts)
+  return { ...rest, body: decodeText(body, rest.contentType) }
 }

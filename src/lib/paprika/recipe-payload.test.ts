@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { gunzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { PaprikaClient, PaprikaHttpError } from './client'
+import { PaprikaClient, PaprikaHttpError, PaprikaRefusedError } from './client'
 import { buildRecipePayload, stableRecipeUid, withHash, withPhoto } from './recipe-payload'
 
 const content = { uid: stableRecipeUid('youtube:abc'), name: 'Soup', ingredients: '1 onion', directions: 'Simmer.' }
@@ -108,6 +108,34 @@ describe('PaprikaClient.saveRecipe', () => {
   it('treats an error inside a 200 response as a failure', async () => {
     const { client } = clientReplying(() => Response.json({ error: { code: 0, message: 'Invalid photo filename.' } }))
     await expect(client.saveRecipe(buildRecipePayload(content, { now }))).rejects.toThrow(/Invalid photo filename/)
+  })
+
+  it('tells a refusal from an unclear answer', async () => {
+    const save = (reply: () => Response) => clientReplying(reply).client.saveRecipe(buildRecipePayload(content, { now })).catch((e) => e)
+    expect(await save(() => Response.json({ error: { message: 'no' } }))).toBeInstanceOf(PaprikaRefusedError)
+    expect(await save(() => new Response(''))).toMatchObject({ name: 'PaprikaInvalidResponseError' })
+    expect(await save(() => Response.json({}))).toMatchObject({ name: 'PaprikaInvalidResponseError' })
+  })
+
+  describe('findRecipe', () => {
+    const replies = (list: unknown, detail: unknown = {}) => {
+      const queue = [Response.json(list), Response.json(detail)]
+      return clientReplying(() => queue.shift()!).client
+    }
+
+    it('tells absent, trashed and found apart', async () => {
+      await expect(replies({ result: [{ uid: 'B' }] }).findRecipe('A')).resolves.toEqual({ state: 'absent' })
+      await expect(replies({ result: [{ uid: 'A', in_trash: true }] }).findRecipe('A')).resolves.toEqual({ state: 'trashed' })
+      await expect(replies({ result: [{ uid: 'A' }] }, { result: { uid: 'A', in_trash: true } }).findRecipe('A')).resolves.toEqual({ state: 'trashed' })
+      await expect(replies({ result: [{ uid: 'A' }] }, { result: { uid: 'A' } }).findRecipe('A')).resolves.toMatchObject({ state: 'found' })
+    })
+
+    it('throws, and never says absent, when the list cannot be read', async () => {
+      await expect(replies({ result: [] }).findRecipe('A')).rejects.toThrow(/empty recipe list/)
+      await expect(replies({ error: { message: 'no' } }).findRecipe('A')).rejects.toThrow(/Invalid response/)
+      const { client } = clientReplying(() => new Response('busy', { status: 503 }))
+      await expect(client.findRecipe('A')).rejects.toBeInstanceOf(PaprikaHttpError)
+    })
   })
 
   it('reports the status and does not retry', async () => {

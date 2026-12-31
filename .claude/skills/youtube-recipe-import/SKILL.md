@@ -1,6 +1,6 @@
 ---
 name: youtube-recipe-import
-description: Turns a YouTube Short or video into a saved Paprika recipe, with ingredients, steps, the original recipe page link, a photo from the video, useful tips from the comments, and preset labels. Use whenever James pastes a YouTube or youtu.be link to food, says "add this to Paprika", "save this recipe", "import this short", "get the ingredients from this video", or asks to process the @recipe items in Todoist, even if he does not mention Paprika or this skill by name. Also use to preview what a cooking video's recipe is without saving it, or to help connect the importer to Make.com.
+description: Turns a YouTube Short or video into a saved Paprika recipe, with ingredients, steps, the original recipe page link, a photo of the dish, useful tips from the comments, and preset labels. Use whenever James pastes a YouTube or youtu.be link to food, says "add this to Paprika", "save this recipe", "import this short", "get the ingredients from this video", or asks to process the @recipe items in Todoist, even if he does not mention Paprika or this skill by name. Also use to preview what a cooking video's recipe is without saving it, or to help connect the importer to Make.com.
 ---
 
 # YouTube recipe import
@@ -23,11 +23,15 @@ The script prints JSON. The fields that matter:
 
 | Field | Meaning |
 |---|---|
-| `status` | `imported`, `updated`, `already_imported`, `previously_trashed`, `no_recipe`, `dry_run` |
+| `status` | `imported`, `updated`, `not_updated`, `already_imported`, `previously_trashed`, `no_recipe`, `dry_run` |
 | `source` | `recipe-page` (the creator's written recipe), `video-text` (typed in the description or a creator comment), `video-ai` (estimated by AI from the video), `none` |
 | `recipePageUrl` | The original recipe page, when there is one |
 | `commentTips` | Suggestions paraphrased from commenters |
-| `paprika.verified` | The recipe was read back from Paprika and matches |
+| `imageUrl` | The recipe page's own photo, or a frame of the video if there is no page or its photo cannot be used |
+| `paprika.verified` | The text and labels were read back from Paprika and match. It does not prove that the photo shows |
+| `paprika.before` | `found` in a dry run means this video was imported before |
+| `paprika.name` | The recipe's name in Paprika. Use it when `recipe` is empty, as with `already_imported` |
+| `replaced` | The text a forced import overwrote. Offer it if James misses something |
 | `paprika.missingLabels` | Labels James needs to create in Paprika |
 | `needsReview`, `reviewReasons`, `reviewTask` | Something needs checking, why, and a ready-made to-do item |
 | `warnings` | Smaller problems worth a mention |
@@ -45,13 +49,13 @@ Lead with the outcome, then only what he needs:
 - Saved: the recipe name, how many ingredients, where they came from, the recipe page link, and any tips.
 - `video-ai`: say plainly that amounts are AI estimates.
 - `verified` false, or a photo that failed: say so. Do not call the import complete.
-- `already_imported`: nothing changed. Offer `--force`, which rebuilds the recipe and overwrites edits he made to it in Paprika, so use it only when he asks.
-- `previously_trashed`: he deleted it from Paprika before, so it was left alone.
+- `already_imported`: nothing changed. Offer `--force`, which imports it again. It replaces the name, ingredients, steps, notes, times and photo, including his edits to them, and keeps his rating, favorite and extra labels. Use it only when he asks. `not_updated` means a forced import was stopped because the source it could read now is worse than the one the recipe came from. If `needsReview` is true here, the "TO CHECK" line is still in the recipe's notes; he deletes it once he has checked.
+- `previously_trashed`: it is in Paprika's trash, so it was left alone. Once the trash is emptied, the video can be imported as new.
 - `no_recipe`: nothing was saved. Give the review task link.
 
 ## Several videos
 
-For a list, or the `@recipe` items in Todoist, collect the YouTube links and run them one at a time, because parallel writes can make Paprika throttle the app. Say how many there are first. More than 10 real imports needs his go-ahead, since each one makes paid AI calls. Report in a table. Leave the Todoist items open unless he asks to complete them.
+For a list, or the `@recipe` items in Todoist, collect the YouTube links and run them one at a time, because parallel requests make Paprika throttle the account. Leave about a minute between real imports for the same reason. Say how many there are first. More than 10 real imports needs his go-ahead, since each one makes paid AI calls. Report in a table. Leave the Todoist items open unless he asks to complete them.
 
 ## If it fails
 
@@ -62,6 +66,11 @@ For a list, or the `@recipe` items in Todoist, collect the YouTube links and run
 | 401 without `IMPORT_KEY_INVALID` | The app running at that address does not have the import route yet. The key is not the problem |
 | `IMPORT_NOT_CONFIGURED` | `IMPORT_API_KEY` is not set on the server, or was set without a redeploy |
 | `PAPRIKA_FAILED` | Paprika refused or timed out. Wait before one more try; repeated writes risk blocking the regular sync |
+| `IMPORT_IN_PROGRESS` | The same video is already running. Wait, then send it again to get the result |
+| `IMPORT_BUSY` | Another video is running. Wait a few minutes |
+| `DAILY_LIMIT` | More than 100 imports today. Ask James before doing anything else, since this may mean the key has leaked |
+| `IMPORT_FAILED` | Unexpected error. Check whether the recipe is in Paprika before trying again |
+| `IMPORT_TIMEOUT` | Nothing was saved. Try once more |
 | `VIDEO_UNAVAILABLE` | Private, deleted or mistyped link |
 
 ## One-time setup

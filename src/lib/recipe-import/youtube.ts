@@ -385,8 +385,8 @@ export async function fetchVideoInfo(
 
   return {
     videoId,
-    // Only Shorts have the vertical "oar" stills
-    url: found[0] ? `https://www.youtube.com/shorts/${videoId}` : `https://www.youtube.com/watch?v=${videoId}`,
+    // Only Shorts have the vertical "oar" stills, and some lack oardefault
+    url: found.slice(0, 4).some(Boolean) ? `https://www.youtube.com/shorts/${videoId}` : `https://www.youtube.com/watch?v=${videoId}`,
     ...metadata,
     comments: result.comments,
     commentsSource: result.commentsSource,

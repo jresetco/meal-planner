@@ -3,7 +3,7 @@ import { PassThrough } from 'node:stream'
 import { brotliCompressSync, deflateRawSync, deflateSync, gzipSync } from 'node:zlib'
 import type { LookupFunction } from 'node:net'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { FetchFailedError, isPublicAddress, safeFetchText, UnsafeUrlError } from './safe-fetch'
+import { FetchFailedError, isPublicAddress, safeFetchBytes, safeFetchText, UnsafeUrlError } from './safe-fetch'
 
 interface Reply {
   status?: number
@@ -136,6 +136,14 @@ describe('safeFetchText', () => {
     net.replies['https://site.test/a'] = { status: 302, headers: { location } }
     await expect(safeFetchText('https://site.test/a')).rejects.toBeInstanceOf(UnsafeUrlError)
     expect(net.requested).toEqual(['https://site.test/a'])
+  })
+
+  it('returns bytes unchanged, under the same address rules', async () => {
+    const bytes = Buffer.from([0xff, 0xd8, 0xff, 0x00, 0x80])
+    net.replies['https://site.test/a.jpg'] = { body: bytes }
+    expect((await safeFetchBytes('https://site.test/a.jpg')).body.equals(bytes)).toBe(true)
+    net.dns['internal.test'] = ['192.168.0.10']
+    await expect(safeFetchBytes('https://internal.test/a.jpg')).rejects.toBeInstanceOf(UnsafeUrlError)
   })
 
   it('stops after maxRedirects', async () => {

@@ -176,6 +176,12 @@ function durationOf(value: unknown): string {
   return [h ? `${h} hr` : '', m ? `${m} min` : ''].filter(Boolean).join(' ')
 }
 
+/** Prep plus cooking time, for pages that give no total. */
+function totalOf(prep: string, cook: string): string {
+  const minutes = [prep, cook].map((text) => /^(?:(\d+) hr)?\s*(?:(\d+) min)?$/.exec(text)).map((m) => (m && m[0] ? Number(m[1] ?? 0) * 60 + Number(m[2] ?? 0) : 0))
+  return minutes.every(Boolean) ? durationOf(`PT${minutes[0] + minutes[1]}M`) : ''
+}
+
 function imageOf(value: unknown, pageUrl: string): string | null {
   for (const item of asArray(value)) {
     const raw = isObject(item) ? asArray(item.url ?? item.contentUrl)[0] : item
@@ -289,6 +295,55 @@ function microdata(html: string, pageUrl: string): ParsedRecipe | null {
   }
 }
 
+// ---------------------------------------------------------------- ingredient groups
+
+const MAX_ITEMS = 2000
+const longWords = (text: string) => text.toLowerCase().match(/\p{L}{3,}/gu) ?? []
+
+/** Whether a list item on the page is this ingredient. Units and notes are often written differently. */
+function isSameIngredient(item: string, ingredient: string): boolean {
+  const words = longWords(ingredient)
+  const onPage = new Set(longWords(item))
+  return item !== '' && words.filter((word) => onPage.has(word)).length >= words.length / 2
+}
+
+/**
+ * Structured data has no ingredient groups, so "sesame oil" can be listed twice without a reason.
+ * Finds the same list in the page itself and copies its headings over as "Dressing:" lines.
+ */
+function withGroups(ingredients: string[], html: string): string[] {
+  const items: { text: string; heading: string; level: string }[] = []
+  let heading = ''
+  let level = ''
+  for (const tag of tagsOf(html)) {
+    if (/^h[2-6]$/.test(tag.name)) {
+      heading = toLines(innerHtml(html, tag, 1000)).join(' ').replace(/[\s:]+$/, '')
+      level = tag.name
+    } else if (tag.name === 'li') {
+      if (items.length === MAX_ITEMS) break
+      items.push({ text: toLines(innerHtml(html, tag, 2000)).join(' '), heading, level })
+      heading = ''
+    }
+  }
+
+  for (let start = 0; start + ingredients.length <= items.length; start++) {
+    const list = items.slice(start, start + ingredients.length)
+    if (!ingredients.every((ingredient, i) => isSameIngredient(list[i].text, ingredient))) continue
+    // The heading above the whole list may be anything, so it must look like the ones inside it
+    const inside = list.slice(1).find((item) => item.heading)
+    if (!inside) return ingredients
+    return ingredients.flatMap((ingredient, i) => {
+      const { heading: name, level: tag } = list[i]
+      const isGroup = name && name.length <= 60 && tag === inside.level && !/^ingredients?\b(?!.*\bfor\b)/i.test(name)
+      return isGroup ? [`${name[0].toUpperCase()}${name.slice(1)}:`, ingredient] : [ingredient]
+    })
+  }
+  return ingredients
+}
+
+/** "...and nutmeg.Add garlic" gets its missing space. */
+const spaced = (step: string) => step.replace(/(\p{Ll}{2}[.!?])(?=\p{Lu}\p{Ll})/gu, '$1 ')
+
 // ---------------------------------------------------------------- public
 
 export function parseRecipeFromHtml(html: string, pageUrl: string): ParsedRecipe | null {
@@ -302,15 +357,17 @@ export function parseRecipeFromHtml(html: string, pageUrl: string): ParsedRecipe
     }
   }
   if (!best) return microdata(html, pageUrl)
+  const prepTime = durationOf(best.prepTime)
+  const cookTime = durationOf(best.cookTime)
 
   return {
     name: clean(best.name) || clean(best.headline),
-    ingredients: capped(bestIngredients),
-    directions: capped(directionsOf(best.recipeInstructions)),
+    ingredients: capped(withGroups(capped(bestIngredients), html)),
+    directions: capped(directionsOf(best.recipeInstructions).map(spaced)),
     servings: servingsOf(best.recipeYield ?? best.yield),
-    prepTime: durationOf(best.prepTime),
-    cookTime: durationOf(best.cookTime),
-    totalTime: durationOf(best.totalTime),
+    prepTime,
+    cookTime,
+    totalTime: durationOf(best.totalTime) || totalOf(prepTime, cookTime),
     description: clean(best.description),
     nutrition: nutritionOf(best.nutrition),
     imageUrl: imageOf(best.image, pageUrl),
