@@ -1,11 +1,15 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { defaultDeps } from '@/lib/recipe-import/default-deps'
+import { DAILY_LIMIT, running, takeDailySlot } from '@/lib/recipe-import/import-gate'
 import { ImportTimeoutError, importVideo, PaprikaImportError } from '@/lib/recipe-import/import-video'
+import { isTaskId, queueTask, todoistClient } from '@/lib/recipe-import/todoist'
 import { parseVideoId, VideoUnavailableError } from '@/lib/recipe-import/youtube'
 
 /**
- * POST { url, dryRun?, force? } with the header x-import-key.
+ * POST { url, dryRun?, force? } with the header x-import-key. Answers when the import is done.
+ * POST { todoistTaskId } queues the import of the link in that task and answers at once with 202;
+ * the outcome shows up in Todoist (see todoist.ts).
  *
  * Called by Make.com and the youtube-recipe-import skill, which have no login cookie, so
  * middleware.ts lets this one path through and the key is checked here. The key opens nothing else.
@@ -13,18 +17,26 @@ import { parseVideoId, VideoUnavailableError } from '@/lib/recipe-import/youtube
 
 const MAX_BODY_CHARS = 10_000
 
-/** Videos being imported now. The app runs as one process, so memory is enough. */
-const running = new Set<string>()
-
-/** Limits what a leaked key could cost. Starts over when the app restarts. */
-const DAILY_LIMIT = 100
-let today = { date: '', count: 0 }
-
 const fail = (status: number, code: string, error: string) => NextResponse.json({ code, error }, { status })
 
 function sameKey(given: string, expected: string): boolean {
   const digest = (text: string) => createHash('sha256').update(text).digest()
   return timingSafeEqual(digest(given), digest(expected))
+}
+
+function queueTodoistTask({ todoistTaskId, ...others }: { todoistTaskId?: unknown }) {
+  if (!isTaskId(todoistTaskId) || Object.keys(others).length) {
+    return fail(400, 'BAD_REQUEST', 'todoistTaskId must be the id of a Todoist task, sent without other options')
+  }
+  const token = process.env.TODOIST_API_TOKEN
+  if (!token) return fail(503, 'TODOIST_NOT_CONFIGURED', 'TODOIST_API_TOKEN is not set on the server')
+  const status = queueTask(todoistTaskId, {
+    todoist: todoistClient(token),
+    importVideo: (videoId) => importVideo(videoId, {}, defaultDeps()),
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  })
+  if (status === 'full') return fail(429, 'QUEUE_FULL', 'Too many imports are waiting. Try again later')
+  return NextResponse.json({ status }, { status: 202 })
 }
 
 export async function POST(request: Request) {
@@ -36,7 +48,7 @@ export async function POST(request: Request) {
 
   if (Number(request.headers.get('content-length')) > MAX_BODY_CHARS * 4) return fail(400, 'BAD_REQUEST', 'The request is too large')
 
-  let body: { url?: unknown; dryRun?: unknown; force?: unknown } | null = null
+  let body: { url?: unknown; dryRun?: unknown; force?: unknown; todoistTaskId?: unknown } | null = null
   try {
     const text = await request.text()
     if (text.length <= MAX_BODY_CHARS) body = JSON.parse(text)
@@ -48,15 +60,15 @@ export async function POST(request: Request) {
   if (!body || typeof body !== 'object' || !isFlag(body.dryRun) || !isFlag(body.force)) {
     return fail(400, 'BAD_REQUEST', 'Send JSON such as {"url": "..."}; dryRun and force must be true or false')
   }
+  if (body.todoistTaskId !== undefined) return queueTodoistTask(body)
+
   const videoId = typeof body.url === 'string' ? parseVideoId(body.url) : null
   if (!videoId) return fail(400, 'BAD_LINK', 'No YouTube link was found in "url"')
 
   if (running.has(videoId)) return fail(409, 'IMPORT_IN_PROGRESS', 'This video is already being imported')
   // Several writers at once can make Paprika throttle the app
   if (running.size) return fail(409, 'IMPORT_BUSY', 'Another video is being imported. Try again in a few minutes')
-  const date = new Date().toISOString().slice(0, 10)
-  if (today.date !== date) today = { date, count: 0 }
-  if (++today.count > DAILY_LIMIT) return fail(429, 'DAILY_LIMIT', `Only ${DAILY_LIMIT} imports are allowed per day`)
+  if (!takeDailySlot()) return fail(429, 'DAILY_LIMIT', `Only ${DAILY_LIMIT} imports are allowed per day`)
 
   running.add(videoId)
   try {

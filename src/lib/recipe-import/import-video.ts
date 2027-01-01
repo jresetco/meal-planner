@@ -27,6 +27,9 @@ const MAX_LINKS = 5
 const TO_CHECK = 'TO CHECK: '
 const SOURCE_NOTE = 'Import source: '
 
+/** The review reason when no recipe was found because an AI service failed. */
+export const AI_FAILED = 'An AI step failed, so the recipe may have been missed. Send the video again later.'
+
 /** Paprika could not be read, or did not accept the recipe. */
 export class PaprikaImportError extends Error {
   constructor(message: string) {
@@ -480,7 +483,7 @@ export async function importVideo(
     if (!found) {
       const reviewReasons = [
         aiFailed
-          ? 'An AI step failed, so the recipe may have been missed. Send the video again later.'
+          ? AI_FAILED
           : 'No recipe was found in this video, its text or its links. Check that it was not missed.',
       ]
       return {
