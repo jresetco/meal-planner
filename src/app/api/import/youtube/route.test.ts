@@ -2,11 +2,13 @@ import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ImportTimeoutError, importVideo, PaprikaImportError } from '@/lib/recipe-import/import-video'
 import { VideoUnavailableError } from '@/lib/recipe-import/youtube'
+import { queueTask } from '@/lib/recipe-import/todoist'
 import { middleware } from '@/middleware'
 import { POST } from './route'
 
 vi.mock('@/lib/recipe-import/default-deps', () => ({ defaultDeps: () => ({}) }))
 vi.mock('@/lib/recipe-import/import-video', async (original) => ({ ...(await original<object>()), importVideo: vi.fn() }))
+vi.mock('@/lib/recipe-import/todoist', async (original) => ({ ...(await original<object>()), queueTask: vi.fn() }))
 
 const LINK = 'https://youtu.be/abcdefghijk'
 const send = (body: unknown, key: string | null = 'test-import-key') =>
@@ -66,6 +68,26 @@ describe('POST /api/import/youtube', () => {
   ])('maps %s', async (err, status, code) => {
     vi.mocked(importVideo).mockRejectedValue(err)
     expect(await codeOf(await send({ url: LINK }))).toEqual([status, code])
+  })
+
+  it('queues a Todoist task and answers at once', async () => {
+    vi.stubEnv('TODOIST_API_TOKEN', 'test-token')
+    vi.mocked(queueTask).mockReturnValue('queued')
+    const res = await send({ todoistTaskId: '6h4xfHHjHJchQgQR' })
+    expect([res.status, await res.json()]).toEqual([202, { status: 'queued' }])
+    expect(importVideo).not.toHaveBeenCalled()
+    vi.mocked(queueTask).mockReturnValue('full')
+    expect(await codeOf(await send({ todoistTaskId: '6h4xfHHjHJchQgQR' }))).toEqual([429, 'QUEUE_FULL'])
+  })
+
+  it('refuses a bad Todoist request', async () => {
+    expect(await codeOf(await send({ todoistTaskId: 'a1' }, 'wrong'))).toEqual([401, 'IMPORT_KEY_INVALID'])
+    vi.stubEnv('TODOIST_API_TOKEN', '')
+    expect(await codeOf(await send({ todoistTaskId: 'a1' }))).toEqual([503, 'TODOIST_NOT_CONFIGURED'])
+    for (const body of [{ todoistTaskId: '../x' }, { todoistTaskId: 'a1', force: true }, { todoistTaskId: 'a1', url: LINK }]) {
+      expect(await codeOf(await send(body))).toEqual([400, 'BAD_REQUEST'])
+    }
+    expect(queueTask).not.toHaveBeenCalled()
   })
 
   it('hides the details of an unexpected error', async () => {

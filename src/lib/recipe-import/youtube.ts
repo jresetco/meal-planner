@@ -84,15 +84,14 @@ function idFromUrl(url: URL): string | null {
   return id && VIDEO_ID.test(id) ? id : null
 }
 
-/** Finds the first YouTube video id in a URL or in text containing one. */
-export function parseVideoId(input: string): string | null {
-  for (const token of urlTokens(input)) {
-    const url = toUrl(token)
-    const id = url && idFromUrl(url)
-    if (id) return id
-  }
-  return null
+/** Finds the different YouTube video ids in a text. */
+export function parseVideoIds(input: string): string[] {
+  const urls = urlTokens(input).map(toUrl)
+  return [...new Set(urls.flatMap((url) => (url && idFromUrl(url)) ?? []))]
 }
+
+/** Finds the first YouTube video id in a URL or in text containing one. */
+export const parseVideoId = (input: string): string | null => parseVideoIds(input)[0] ?? null
 
 /** The destination of a youtube.com/redirect?q=... link, or null. */
 function redirectTarget(url: URL): string | null {

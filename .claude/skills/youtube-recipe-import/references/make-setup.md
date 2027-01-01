@@ -1,46 +1,52 @@
 # Make.com setup
 
-Make.com cannot run a Claude skill, so it calls the same app endpoint the skill uses. Nothing here has been run inside Make.com yet: check each step against the screen, since Make.com renames things.
+Make.com cannot run a Claude skill, so it calls the same app endpoint the skill uses. Make only passes a link on. The app does the import and the Todoist work, which keeps the number of Make credits low.
 
-## The request
+## From Todoist (the normal way)
+
+Add one route to the scenario that already watches Todoist, for tasks with the `recipe` label whose content or description contains `youtu`. James's scenario only routes Inbox tasks without a due date, so other tasks are not imported. The route needs one HTTP step, and can have a Google Sheets step after it to log the link.
 
 | Setting | Value |
 |---|---|
-| Module | HTTP, "Make a request" |
+| Module | HTTP (version 4), "Make a request" |
+| Authentication type | API key, in the header, parameter name `x-import-key`, allowed origin `https://YOUR-APP-ADDRESS` |
 | URL | `https://YOUR-APP-ADDRESS/api/import/youtube` |
 | Method | POST |
-| Header | `x-import-key`: the value of `IMPORT_API_KEY` |
-| Header | `Content-Type`: `application/json` |
-| Body type | Raw, JSON |
-| Body | `{"url": "{{the YouTube link from your trigger}}"}` |
-| Parse response | Yes |
-| Timeout | 300 seconds. The default of 40 is too short when AI watches the video |
+| Body content type | application/json, as a JSON string |
+| Body content | `{"todoistTaskId": "{{id of the Todoist task}}"}` |
+| Allow redirects | No |
+| Error handler | Skip |
 
-The `url` value can be the bare link or text that contains one, such as a Todoist task title, as long as the text has no double quotes, backslashes, tabs or line breaks. If it might, build the body with Make's "Create JSON" module.
+The Skip handler matters: Make switches off a scenario that starts instantly after its first unhandled error, and that would stop every other route too.
 
-Optional body fields: `"dryRun": true` previews without saving, and `"force": true` imports a video again, replacing that recipe's text, notes and photo in Paprika, including edits. Leave the quotes off `true`, or the request is refused.
+If other routes in the same router would also match the link, exclude `youtu` from them. A router runs every route whose filter passes.
 
-Copy the key from the Keychain yourself. Treat the scenario as holding a password: do not share or export it with the key filled in.
+The app answers 202 at once and then, for each task:
 
-## What comes back
+1. reads the link from the task's content or description, and checks the `recipe` label;
+2. imports the recipe, and tries once more after 3 minutes if an AI step failed;
+3. creates a "Check recipe" task in the meal-planner project when something needs checking;
+4. completes the original task, only once the recipe is confirmed in Paprika. Otherwise the task stays open with a comment that says why.
 
-HTTP 200 for anything the app could finish, including "no recipe found". Useful fields are `status`, `recipe.name`, `recipePageUrl`, `needsReview`, `reviewTask.title` and `reviewTask.description`.
+The server needs `TODOIST_API_TOKEN`. Tasks wait in memory, one at a time. If the app restarts, or is down when Make calls, the task stays open in Todoist without a comment. Run the skill on it, or add the task again. A task with more than one video, or with a playlist, channel or clip link, is not imported and gets a comment.
 
-Other codes: 400 bad link or body, 401 wrong key, 404 video not available, 409 this or another video is being imported, 429 more than 100 imports today, 500 unexpected error, 502 Paprika failed, 503 not configured, 504 took too long and saved nothing.
+Credits: 1 for the trigger, 1 for the HTTP step, and 1 for the log row if you add it. A "Check recipe" task costs 1 more, because the trigger sees that new task too. Filters, routers and the Skip handler are free.
 
-Sending the same video again is safe. It returns `already_imported` and changes nothing, so you can run a failed one again. Make.com does not retry by itself with this setup. After a 502, wait a few minutes first. `already_imported` has no `recipe`; the name is in `paprika.name`.
+## From anything else
 
-## Todoist review task
+Send `{"url": "a YouTube link"}` instead. The answer comes when the import is done, so set the timeout to 300 seconds. Text around the link is fine if it has no double quotes, backslashes, tabs or line breaks.
 
-Add a Todoist "Create a Task" module after the HTTP module, with a filter between them: `needsReview` equals `true`. Map the task's content to `reviewTask.title` and its description to `reviewTask.description`. This is what makes sure an estimated or missing recipe gets checked. Sending a video again creates the task again if no recipe was found, or if the recipe's notes still have a "TO CHECK" line, because this step does not look for an existing task.
+- `"dryRun": true` previews without saving.
+- `"force": true` imports a video again, replacing that recipe's text, notes and photo in Paprika, including edits. Leave the quotes off `true`, or the request is refused.
+- Useful fields in the answer: `status`, `recipe.name`, `recipePageUrl`, `needsReview`, `reviewTask.title` and `reviewTask.description`. With this form the app does not touch Todoist.
+- Sending the same video again is safe. It returns `already_imported` and changes nothing.
 
-## Starting point
+`assets/make-blueprint.json` is a starter scenario for this form, with a webhook and placeholders. It uses Make's older HTTP module and has not been tried in Make.
 
-`assets/make-blueprint.json` holds the webhook and HTTP request with placeholders. Import it into a new scenario, replace the address and key, then add the Todoist module, which needs your own connection. If you already have a scenario that catches the links, add only the HTTP and Todoist modules to it.
+## Error codes
 
-## Test it
+400 bad link or body, 401 wrong key, 404 video not available, 409 this or another video is being imported, 429 too many imports today or waiting, 500 unexpected error, 502 Paprika failed, 503 not configured, 504 took too long and saved nothing. After a 502, wait a few minutes before trying again.
 
-1. Set `"dryRun": true` in the body and run once with a real link.
-2. Check that `recipe.ingredients` looks right.
-3. Remove `dryRun`, run again, and check the recipe, its photo and both labels in the Paprika app.
-4. In the scenario settings, turn on the option that keeps data confidential, so the key and recipe text stay out of the run history. The blueprint leaves it off because step 2 needs to see the output.
+## The key
+
+Copy it from the Keychain yourself and save it in Make as a connection, so it stays out of the scenario and its exports.
